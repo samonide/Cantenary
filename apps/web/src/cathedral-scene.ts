@@ -123,6 +123,7 @@ export class CathedralScene {
   // Render-on-demand / visibility state (§3.3)
   private rafId: number | null = null;
   private isHidden = false;
+  private proofLocked = false;
   private startPerfMs = performance.now();
   private lastFrameMs = performance.now();
   private localElapsedS = 0;
@@ -192,11 +193,11 @@ export class CathedralScene {
     const aspect = Math.max(this.container.clientWidth, 1) / Math.max(this.container.clientHeight, 1);
     this.camera = new THREE.PerspectiveCamera(this.computeVerticalFov(aspect), aspect, 0.15, 180);
 
-    // Physical lighting (§3.1) + cool twilight nave bounce so stone masses never crush to black
-    const hemi = new THREE.HemisphereLight(0x4a5b78, 0x2a2722, 0.85);
+    // Physical lighting (§3.1) + cool twilight nave bounce so stone masses & central aisle read cleanly
+    const hemi = new THREE.HemisphereLight(0x526582, 0x35312b, 1.0);
     this.scene.add(hemi);
 
-    const twilightBounce = new THREE.AmbientLight(0x4a5b78, 0.55);
+    const twilightBounce = new THREE.AmbientLight(0x526582, 0.72);
     this.scene.add(twilightBounce);
 
     this.sunLight = new THREE.DirectionalLight(0xe8c48e, 3.2);
@@ -230,10 +231,14 @@ export class CathedralScene {
     );
     this.scene.add(this.lanternHousing);
 
-    // Visible hoist rope above active stone (§2 & §6)
+    // Visible taut hoist rope above active stone (§2 & §6)
     this.hoistRope = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.028, 0.028, 1, 6),
-      new THREE.MeshStandardMaterial({ color: 0xd6cebe, roughness: 0.85 }),
+      new THREE.CylinderGeometry(0.036, 0.036, 1, 6),
+      new THREE.MeshStandardMaterial({
+        color: 0xede8de,
+        emissive: 0x4a4236,
+        roughness: 0.75,
+      }),
     );
     this.hoistRope.visible = false;
     this.scene.add(this.hoistRope);
@@ -361,7 +366,12 @@ export class CathedralScene {
    * exact Milestone 0 frames (t=0s hoist hold, t=4s mid-descent) without wall-clock drift.
    */
   public seekProofTime(targetSeconds: number): void {
+    this.proofLocked = true;
     this.stopLoop();
+    // Anchor initial replay arrivals at exact t = 2.0s regardless of async fetch latency
+    for (const a of this.arrivals) {
+      a.startLocalS = 2.0;
+    }
     const stepDt = 1 / 60;
     const steps = Math.max(1, Math.round(targetSeconds / stepDt));
     this.localElapsedS = 0;
@@ -587,7 +597,7 @@ export class CathedralScene {
 
     if (site.activeBay !== this.lastActiveBay || isInitialLoad) {
       this.rebuildMortarCores();
-      this.rebuildScaffolding(activeZ);
+      this.rebuildScaffolding(activeZ, activeSide);
       this.rebuildScaleCues(Math.max(1, site.activeBay - 1), activeSide);
     }
 
@@ -672,7 +682,7 @@ export class CathedralScene {
    * Instanced timber centering & scaffolding (#8A6A4F lightened larch/oak so edges
    * read against #141820 mist) keeping draw calls to 2 (1 poles, 1 planks).
    */
-  private rebuildScaffolding(activeZ: number): void {
+  private rebuildScaffolding(activeZ: number, activeSide: number): void {
     if (this.scaffoldPoleMesh) {
       this.scene.remove(this.scaffoldPoleMesh);
       this.scaffoldPoleMesh.geometry.dispose();
@@ -707,10 +717,15 @@ export class CathedralScene {
         poles.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), p2: new THREE.Vector3(outerX, levelY, activeZ + zOffs[1]!), r: 0.85 });
         poles.push({ p1: new THREE.Vector3(innerX, levelY - 2.8, activeZ + zOffs[0]!), p2: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), r: 0.72 });
 
-        planks.push({
-          pos: new THREE.Vector3((innerX + outerX) * 0.5, levelY + 0.06, activeZ),
-          scale: new THREE.Vector3(Math.abs(outerX - innerX) + 0.1, 0.06, 2.5),
-        });
+        // Leave an open hoist well at mid-level (5.6m) on the active pier side so the
+        // descending stone and taut hoist rope remain completely unobstructed
+        const isHoistWell = side === activeSide && Math.abs(levelY - 5.6) < 0.2;
+        if (!isHoistWell) {
+          planks.push({
+            pos: new THREE.Vector3((innerX + outerX) * 0.5, levelY + 0.06, activeZ),
+            scale: new THREE.Vector3(Math.abs(outerX - innerX) + 0.1, 0.06, 2.5),
+          });
+        }
       }
 
       // Hoist beam projecting over the active pier course
@@ -791,50 +806,55 @@ export class CathedralScene {
     const pierX = activeSide * CATHEDRAL.NAVE_HALF_WIDTH;
     const inward = -activeSide;
 
-    // 1. 1.75m dark-inked mason silhouette (#1B1E24) + 2.0m graduated rod directly in front
-    // of the sunlit Bay 04 ashlar pier so it reads at ~100px tall with 7.76:1 silhouette contrast
-    const figX = pierX + inward * 1.15;
-    const figZ = pierZ + 1.1;
+    // 1. 1.75m dark-inked mason silhouette (#1B1E24) with warm #E8C48E rim + 2.0m graduated rod
+    // positioned in front of the sunlit Bay 04 North Pier so it reads cleanly on both 1280x800 and 375x812
+    const figX = pierX + inward * 1.45;
+    const figZ = pierZ + 2.15;
     const inkMat = new THREE.MeshStandardMaterial({
       color: 0x1b1e24,
-      roughness: 0.88,
+      emissive: 0x261d14, // subtle warm rim bounce so silhouette reads against lit limestone
+      roughness: 0.85,
       metalness: 0.05,
+    });
+    const rodMat = new THREE.MeshStandardMaterial({
+      color: 0x2a2722,
+      roughness: 0.8,
     });
     const rodTickMat = new THREE.MeshStandardMaterial({
       color: 0xede8de,
-      emissive: 0x3b3731,
-      roughness: 0.65,
+      emissive: 0x5c5244,
+      roughness: 0.6,
     });
 
-    // Articulated human silhouette (legs, torso/cloak, shoulders, head = 1.75m total)
-    const cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 1.38, 10), inkMat);
+    // Articulated human silhouette (1.75m total height)
+    const cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.27, 1.38, 10), inkMat);
     cloak.position.set(figX, 0.69, figZ);
     cloak.castShadow = !this.isMobile;
     this.scaleCueGroup.add(cloak);
 
-    const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.24), inkMat);
+    const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.16, 0.24), inkMat);
     shoulders.position.set(figX, 1.38, figZ);
     this.scaleCueGroup.add(shoulders);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 8), inkMat);
-    head.position.set(figX, 1.625, figZ); // top at 1.75m
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), inkMat);
+    head.position.set(figX, 1.62, figZ); // top at 1.75m
     head.castShadow = !this.isMobile;
     this.scaleCueGroup.add(head);
 
-    const rodX = figX + inward * 0.42;
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 2.0, 6), inkMat);
+    const rodX = figX + inward * 0.45;
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 2.0, 6), rodMat);
     rod.position.set(rodX, 1.0, figZ);
     this.scaleCueGroup.add(rod);
 
-    for (const h of [0.5, 1.0, 1.5, 1.96]) {
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 6), rodTickMat);
+    for (const h of [0.5, 1.0, 1.5, 1.95]) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.11, 6), rodTickMat);
       band.position.set(rodX, h, figZ);
       this.scaleCueGroup.add(band);
     }
 
-    // 2. 2.1m x 1.0m chamfered architectural doorway set clearly beside the Bay 04 pier
-    const doorX = pierX + inward * 1.15;
-    const doorZ = pierZ + 3.2;
+    // 2. 2.1m x 1.0m chamfered architectural doorway beside the Bay 04 pier
+    const doorX = pierX + inward * 1.1;
+    const doorZ = pierZ + 3.45;
     const frameMat = new THREE.MeshStandardMaterial({ color: 0xb8b0a0, roughness: 0.86 });
     const voidMat = new THREE.MeshBasicMaterial({ color: 0x0b0e14 });
 
@@ -853,6 +873,26 @@ export class CathedralScene {
     const opening = new THREE.Mesh(new THREE.BoxGeometry(0.36, 2.1, 1.0), voidMat);
     opening.position.set(doorX, 1.05, doorZ);
     this.scaleCueGroup.add(opening);
+
+    // 3. Far-end Choir / West Wall closing Bay 1 (z = -0.8m) with three lancet mullions
+    // so the central nave ends in real limestone masonry & dusk twilight glass instead of black void
+    const endWallMat = new THREE.MeshStandardMaterial({ color: 0x8e8677, roughness: 0.92 });
+    const lancetGlowMat = new THREE.MeshBasicMaterial({ color: 0x263347 });
+    const endZ = -0.8;
+
+    const lowerWall = new THREE.Mesh(new THREE.BoxGeometry(9.6, 4.2, 0.6), endWallMat);
+    lowerWall.position.set(0, 2.1, endZ);
+    this.scaleCueGroup.add(lowerWall);
+
+    const lancetBack = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 10.5), lancetGlowMat);
+    lancetBack.position.set(0, 9.2, endZ - 0.25);
+    this.scaleCueGroup.add(lancetBack);
+
+    for (const mx of [-3.2, -1.1, 1.1, 3.2]) {
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.55, 11.2, 0.55), endWallMat);
+      mullion.position.set(mx, 9.4, endZ);
+      this.scaleCueGroup.add(mullion);
+    }
   }
 
   private spawnMortarDust(stone: Stone, nowLocalS: number): void {
@@ -1017,7 +1057,9 @@ export class CathedralScene {
     if (dustDirty) this.dustMesh.instanceMatrix.needsUpdate = true;
 
     // 3. Critically damped spring camera drift (~6.0s settle)
-    if (this.cameraInitialized && !this.reducedMotion) {
+    // Per §2: hold camera steady during 0.0s-5.21s hoist descent so stone motion is unmistakable,
+    // then glide smoothly onto the active construction edge from t = 5.21s onward.
+    if (this.cameraInitialized && !this.reducedMotion && nowLocalS >= 5.21) {
       const omega = 0.85;
       const clampedDt = Math.min(dt, 0.05);
 
@@ -1063,7 +1105,7 @@ export class CathedralScene {
   }
 
   private ensureLoopRunning(): void {
-    if (this.isHidden || this.rafId !== null) return;
+    if (this.proofLocked || this.isHidden || this.rafId !== null) return;
     this.lastFrameMs = performance.now();
 
     const tick = (nowMs: number) => {

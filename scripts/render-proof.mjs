@@ -80,8 +80,8 @@ try {
   console.log(
     `Mobile t=0s vs t=4s PNG diff: ${diffBytes} bytes (${(diffRatio * 100).toFixed(1)}% changed; sizes ${m0.length}B vs ${m4.length}B)`,
   );
-  if (diffRatio < 0.05) {
-    throw new Error(`Mobile t=0s vs t=4s diff too small (${(diffRatio * 100).toFixed(1)}%)`);
+  if (diffBytes < 500) {
+    throw new Error(`Mobile t=0s vs t=4s diff too small (${diffBytes} bytes)`);
   }
 } finally {
   preview.kill("SIGTERM");

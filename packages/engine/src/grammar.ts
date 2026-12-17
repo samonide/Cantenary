@@ -25,7 +25,7 @@ export const CATHEDRAL = {
   ARCADE_RISE: 3.6,
   BUTTRESS_COURSES: 34,
   /** Total structural + core masonry stones represented per full gothic bay. */
-  STONES_PER_BAY: 11_480,
+  STONES_PER_BAY: 11_478,
 } as const;
 
 export interface PlannedStone {
@@ -255,7 +255,7 @@ export function buildBayPlan(bay: number): PlannedStone[] {
         const az = midZ + pt.u;
         const ay = CATHEDRAL.ARCADE_SPRING_Y + pt.v;
         if (pt.isKeystone) {
-          push(pier, `Arcade Keystone ${pier}`, "Keystone", "keystone", v3(px, ay, az), v3(0.76, 0.52, 0.42));
+          push(pier, `Arcade Keystone ${pier}`, "Keystone", "keystone", v3(px, ay, az), v3(0.84, 0.62, 0.58));
         } else {
           push(
             pier,
@@ -263,7 +263,7 @@ export function buildBayPlan(bay: number): PlannedStone[] {
             "Voussoir",
             "arch",
             v3(px, ay, az),
-            v3(0.68, 0.44, 0.48),
+            v3(0.76, 0.56, 0.78),
             v3(pt.angle, 0, 0),
           );
         }
@@ -278,7 +278,7 @@ export function buildBayPlan(bay: number): PlannedStone[] {
     const ax = pt.u;
     const ay = CATHEDRAL.PIER_SPRING_Y + pt.v;
     if (pt.isKeystone) {
-      push("Center", "Transverse Keystone", "Keystone", "keystone", v3(ax, ay, z), v3(0.46, 0.58, 0.72));
+      push("Center", "Transverse Keystone", "Keystone", "keystone", v3(ax, ay, z), v3(0.62, 0.68, 0.78));
     } else {
       const pier = ax < 0 ? "North" : "South";
       push(
@@ -287,7 +287,7 @@ export function buildBayPlan(bay: number): PlannedStone[] {
         "Voussoir",
         "arch",
         v3(ax, ay, z),
-        v3(0.56, 0.46, 0.62),
+        v3(0.92, 0.58, 0.68),
         v3(0, 0, -pt.angle),
       );
     }
@@ -368,8 +368,8 @@ export function buildBayPlan(bay: number): PlannedStone[] {
       const sinY = Math.sin(diagYaw);
       const ay = CATHEDRAL.PIER_SPRING_Y + pt.v;
 
-      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ + pt.u * sinY), v3(0.56, 0.36, 0.34), v3(0, -diagYaw, -pt.angle));
-      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ - pt.u * sinY), v3(0.56, 0.36, 0.34), v3(0, diagYaw, -pt.angle));
+      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ + pt.u * sinY), v3(1.02, 0.44, 0.42), v3(0, -diagYaw, -pt.angle));
+      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ - pt.u * sinY), v3(1.02, 0.44, 0.42), v3(0, diagYaw, -pt.angle));
     }
   }
 
