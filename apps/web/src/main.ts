@@ -13,7 +13,12 @@ import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/instrument-sans/400.css";
 import { NaveAudioEngine } from "./audio-engine.js";
 import { CathedralScene, type CameraViewMode } from "./cathedral-scene.js";
-import { formatBayProgress, formatCountdown, formatLogTime } from "./hud-helpers.js";
+import {
+  formatBayProgress,
+  formatCountdown,
+  formatLogTime,
+  resolveGlobalShortcut,
+} from "./hud-helpers.js";
 import "./style.css";
 import { startWorldClient, type ConnectionStatus } from "./world-client.js";
 
@@ -285,16 +290,33 @@ function hideFallback(): void {
 
 function setChronicleOpen(open: boolean): void {
   chroniclePanel.hidden = !open;
+  chroniclePanel.setAttribute("aria-hidden", open ? "false" : "true");
+  chroniclePanel.inert = !open;
   btnChronicle.setAttribute("aria-expanded", open ? "true" : "false");
   scene?.setChronicleOpen(open);
 }
 
-btnAudio.addEventListener("click", () => {
+function toggleAudio(): void {
   const muted = audioEngine.toggle();
   btnAudio.setAttribute("aria-pressed", muted ? "false" : "true");
   btnAudio.setAttribute("aria-label", muted ? "Enable nave soundscape" : "Mute nave soundscape");
   iconAudioMuted.hidden = !muted;
   iconAudioActive.hidden = muted;
+}
+
+function toggleScrubPlayback(): void {
+  if (playRafId !== null || playIntervalId !== null) {
+    stopScrubPlayback();
+    scene?.flushScrubShadow();
+  } else {
+    startScrubPlayback();
+  }
+}
+
+chroniclePanel.inert = true;
+
+btnAudio.addEventListener("click", () => {
+  toggleAudio();
 });
 
 btnChronicle.addEventListener("click", () => {
@@ -307,9 +329,45 @@ btnChronicleClose.addEventListener("click", () => {
 });
 
 window.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && !chroniclePanel.hidden) {
+  const targetEl = ev.target instanceof Element ? ev.target : null;
+  const editableAncestor = Boolean(
+    targetEl?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"),
+  );
+  const interactiveAncestor = Boolean(
+    targetEl?.closest(
+      "button, input, textarea, select, [contenteditable]:not([contenteditable='false'])",
+    ),
+  );
+  const action = resolveGlobalShortcut(
+    {
+      key: ev.key,
+      code: ev.code,
+      metaKey: ev.metaKey,
+      ctrlKey: ev.ctrlKey,
+      altKey: ev.altKey,
+      repeat: ev.repeat,
+      tagName: targetEl?.tagName,
+      isContentEditable:
+        editableAncestor || (targetEl instanceof HTMLElement && targetEl.isContentEditable),
+      hasInteractiveAncestor: interactiveAncestor,
+    },
+    !chroniclePanel.hidden,
+  );
+
+  if (action === "close-chronicle") {
     setChronicleOpen(false);
     btnChronicle.focus();
+  } else if (action === "toggle-chronicle") {
+    const nextOpen = chroniclePanel.hidden;
+    setChronicleOpen(nextOpen);
+    if (!nextOpen) {
+      btnChronicle.focus();
+    }
+  } else if (action === "toggle-audio") {
+    toggleAudio();
+  } else if (action === "toggle-play") {
+    ev.preventDefault();
+    toggleScrubPlayback();
   }
 });
 
@@ -348,12 +406,7 @@ chronicleScrub.addEventListener("keydown", (ev) => {
 });
 
 btnScrubPlay.addEventListener("click", () => {
-  if (playRafId !== null || playIntervalId !== null) {
-    stopScrubPlayback();
-    scene?.flushScrubShadow();
-  } else {
-    startScrubPlayback();
-  }
+  toggleScrubPlayback();
 });
 
 btnScrubLive.addEventListener("click", () => {

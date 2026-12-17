@@ -63,3 +63,61 @@ export function formatLogTime(placedAtIso: string, serverNowMs: number): string 
   const d = new Date(placedMs);
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
 }
+
+export interface ShortcutKeyInput {
+  key: string;
+  code?: string;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  repeat?: boolean;
+  tagName?: string;
+  isContentEditable?: boolean;
+  hasInteractiveAncestor?: boolean;
+}
+
+export type GlobalShortcutAction =
+  | "toggle-chronicle"
+  | "toggle-audio"
+  | "toggle-play"
+  | "close-chronicle";
+
+const TEXT_ENTRY_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+
+/**
+ * Resolves global keyboard shortcuts (`C`, `M`, `Space`, `Escape`) while
+ * respecting modifier keys, editable fields, and button focus semantics.
+ */
+export function resolveGlobalShortcut(
+  input: ShortcutKeyInput,
+  chronicleOpen: boolean,
+): GlobalShortcutAction | null {
+  if (input.metaKey || input.ctrlKey || input.altKey || input.repeat) {
+    return null;
+  }
+  if (input.key === "Escape") {
+    return chronicleOpen ? "close-chronicle" : null;
+  }
+  const tag = input.tagName?.toUpperCase() ?? "";
+  if (TEXT_ENTRY_TAGS.has(tag) || input.isContentEditable) {
+    return null;
+  }
+
+  const lower = input.key.toLowerCase();
+  if (lower === "c") {
+    return "toggle-chronicle";
+  }
+  if (lower === "m") {
+    return "toggle-audio";
+  }
+  if (
+    chronicleOpen &&
+    (input.key === " " || input.code === "Space") &&
+    tag !== "BUTTON" &&
+    !input.hasInteractiveAncestor
+  ) {
+    return "toggle-play";
+  }
+
+  return null;
+}

@@ -163,7 +163,6 @@ body {
   flex-shrink: 0;
 }
 
-.chronicle-panel[hidden],
 .scrub-indicator-dot[hidden],
 .control-btn svg[hidden] {
   display: none !important;
@@ -173,7 +172,7 @@ body {
   position: absolute;
   top: calc(var(--inset) + env(safe-area-inset-top, 0px) + 52px);
   right: calc(var(--inset) + env(safe-area-inset-right, 0px));
-  width: 340px;
+  width: 372px;
   max-height: calc(100dvh - 156px);
   overflow-y: auto;
   z-index: 4;
@@ -185,6 +184,20 @@ body {
   -webkit-backdrop-filter: blur(12px);
   color: var(--ivory);
   pointer-events: auto;
+  display: block;
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  transition: opacity 150ms ease, transform 150ms ease, visibility 0s linear 0s;
+}
+
+.chronicle-panel[hidden] {
+  display: block;
+  opacity: 0;
+  transform: translateY(-6px);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease, visibility 0s linear 150ms;
 }
 
 @supports not (backdrop-filter: blur(1px)) {
@@ -405,16 +418,19 @@ body {
   padding: 0;
   max-height: 204px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(184, 176, 160, 0.28) transparent;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  font-size: 11.5px;
 }
 
 .chronicle-log-item {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .chronicle-log-main {
@@ -438,7 +454,8 @@ body {
 .control-btn:focus-visible,
 .chronicle-close:focus-visible,
 .chronicle-btn:focus-visible,
-.chronicle-range:focus-visible {
+.chronicle-range:focus-visible,
+.chronicle-log:focus-visible {
   outline: 2px solid #e8c48e;
   outline-offset: 2px;
 }
@@ -573,6 +590,10 @@ body {
     border-radius: 16px;
   }
 
+  .chronicle-panel[hidden] {
+    transform: translateY(10px);
+  }
+
   .chronicle-range {
     height: 44px;
   }
@@ -642,7 +663,9 @@ body {
 
   .control-btn,
   .chronicle-btn,
-  .chronicle-panel {
+  .chronicle-panel,
+  .chronicle-panel[hidden] {
     transition: none;
+    transform: none;
   }
 }
