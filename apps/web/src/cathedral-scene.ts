@@ -83,6 +83,33 @@ export interface CathedralSceneOptions {
   onContextRestored: () => void;
 }
 
+export function computeSitePropsKey(
+  activeBay: number,
+  activeSide: -1 | 1,
+  lanternPos: { x: number; y: number; z: number },
+): string {
+  return `${activeBay}:${activeSide}:${lanternPos.x.toFixed(2)},${lanternPos.y.toFixed(2)},${lanternPos.z.toFixed(2)}`;
+}
+
+export function computeMasonPose(
+  figX: number,
+  figZ: number,
+  activeSide: -1 | 1,
+): {
+  position: [number, number, number];
+  rotationY: number;
+  rodX: number;
+  rodZ: number;
+} {
+  const inward = -activeSide;
+  return {
+    position: [figX, 0, figZ],
+    rotationY: inward > 0 ? 0 : Math.PI,
+    rodX: figX + inward * 0.47,
+    rodZ: figZ + inward * 0.04,
+  };
+}
+
 export class CathedralScene {
   private readonly container: HTMLElement;
   private readonly getServerNowSeconds: () => number;
@@ -145,6 +172,8 @@ export class CathedralScene {
   private lookAtTarget = new THREE.Vector3(-1.2, 4.4, 22.3);
   private cameraInitialized = false;
   private lastActiveBay = -1;
+  private lastActiveSide: -1 | 1 = -1;
+  private lastPropsKey = "";
 
   private readonly tmpObj = new THREE.Object3D();
   private readonly tmpColor = new THREE.Color();
@@ -635,8 +664,10 @@ export class CathedralScene {
     this.lanternCore.visible = true;
     this.floorMesh.position.z = activeZ - 14;
 
-    if (site.activeBay !== this.lastActiveBay || isInitialLoad) {
+    const propsKey = computeSitePropsKey(site.activeBay, activeSide, lanternPos);
+    if (propsKey !== this.lastPropsKey || isInitialLoad) {
       this.rebuildMergedStaticProps(activeZ, Math.max(1, site.activeBay - 1), activeSide, lanternPos);
+      this.lastPropsKey = propsKey;
     }
 
     // Height-driven camera preset (§2)
@@ -658,7 +689,10 @@ export class CathedralScene {
       }
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.lookAtPos);
-    } else if (this.reducedMotion && site.activeBay !== this.lastActiveBay) {
+    } else if (
+      this.reducedMotion &&
+      (site.activeBay !== this.lastActiveBay || activeSide !== this.lastActiveSide)
+    ) {
       this.camPos.copy(this.camTargetPos);
       this.lookAtPos.copy(this.lookAtTarget);
       this.camera.position.copy(this.camPos);
@@ -666,6 +700,7 @@ export class CathedralScene {
     }
 
     this.lastActiveBay = site.activeBay;
+    this.lastActiveSide = activeSide;
   }
 
   /**
@@ -1011,9 +1046,11 @@ export class CathedralScene {
     }
 
     // Articulated 1.75m mason silhouette standing directly in front of the sunlit #B8B0A0/#D6CEBE ashlar pier panel
-    const figX = backdropCenterX - inward * 0.16; // -2.18 (centered on lit ashlar panel, out of doorway shadow)
+    const figX = backdropCenterX - inward * 0.16; // -2.18 on North, +2.18 on South
     const figZ = wallZ + 0.56;                    // 22.76
-    this.masonMesh.position.set(figX, 0, figZ);
+    const masonPose = computeMasonPose(figX, figZ, wallSide as -1 | 1);
+    this.masonMesh.position.set(...masonPose.position);
+    this.masonMesh.rotation.set(0, masonPose.rotationY, 0);
     this.masonMesh.visible = true;
 
     // Position Marin's allowed grazing warm fill light (#E8C48E, intensity 0.9, distance 4.5m)
@@ -1021,17 +1058,17 @@ export class CathedralScene {
     // shoulder/head rim without washing out his dark front silhouette, and rakes the oak door/hinges
     this.figureFillLight.position.set(doorCenterX + inward * 0.95, 1.38, wallZ + 0.34);
 
-    // 2.0m graduated surveyor's rod held by mason's extended arm (+x side)
-    const rodX = figX + inward * 0.47;
+    // 2.0m graduated surveyor's rod held by mason's extended arm on both North and South sides
+    const { rodX, rodZ } = masonPose;
     timberCyls.push({
-      p1: new THREE.Vector3(rodX, 0, figZ + 0.04),
-      p2: new THREE.Vector3(rodX, 2.0, figZ + 0.04),
+      p1: new THREE.Vector3(rodX, 0, rodZ),
+      p2: new THREE.Vector3(rodX, 2.0, rodZ),
       r: 0.022,
       color: 0x1b1e24,
     });
     for (const h of [0.5, 1.0, 1.5, 1.95]) {
       stoneBoxes.push({
-        pos: new THREE.Vector3(rodX, h, figZ + 0.04),
+        pos: new THREE.Vector3(rodX, h, rodZ),
         scale: new THREE.Vector3(0.06, 0.1, 0.06),
         color: 0xede8de,
       });
