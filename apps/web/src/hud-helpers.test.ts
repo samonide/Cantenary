@@ -74,8 +74,9 @@ describe("Phase 2 HUD helpers (§2.2 & §2.3)", () => {
     ).toBeNull();
     expect(resolveGlobalShortcut({ key: " ", code: "Space", tagName: "INPUT" }, true)).toBeNull();
 
-    // Escape closes Chronicle only when open
+    // Escape closes Chronicle only when open, even when an input (e.g. #chronicle-scrub) has focus
     expect(resolveGlobalShortcut({ key: "Escape" }, false)).toBeNull();
     expect(resolveGlobalShortcut({ key: "Escape" }, true)).toBe("close-chronicle");
+    expect(resolveGlobalShortcut({ key: "Escape", tagName: "INPUT" }, true)).toBe("close-chronicle");
   });
 });

@@ -95,13 +95,12 @@ export function resolveGlobalShortcut(
   if (input.metaKey || input.ctrlKey || input.altKey || input.repeat) {
     return null;
   }
+  if (input.key === "Escape") {
+    return chronicleOpen ? "close-chronicle" : null;
+  }
   const tag = input.tagName?.toUpperCase() ?? "";
   if (TEXT_ENTRY_TAGS.has(tag) || input.isContentEditable) {
     return null;
-  }
-
-  if (input.key === "Escape") {
-    return chronicleOpen ? "close-chronicle" : null;
   }
 
   const lower = input.key.toLowerCase();
