@@ -363,8 +363,8 @@ export function createStaticStoneMaterial(isMobile: boolean): THREE.MeshStandard
  */
 export function createMasonSilhouetteMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
-    color: 0x0e1116,
-    roughness: 0.85,
+    color: 0x0b0e13,
+    roughness: 0.88,
     metalness: 0.0,
   });
 
@@ -373,14 +373,19 @@ export function createMasonSilhouetteMaterial(): THREE.MeshStandardMaterial {
       "#include <emissivemap_fragment>",
       `#include <emissivemap_fragment>
       vec3 viewDir = normalize(vViewPosition);
-      float ndv = max(dot(normalize(normal), viewDir), 0.0);
-      float fresnel = pow(1.0 - ndv, 3.2);
-      float warmRim = smoothstep(0.26, 0.72, fresnel);
-      totalEmissiveRadiance += vec3(0.95, 0.72, 0.42) * warmRim * 1.15;`,
+      vec3 nView = normalize(normal);
+      float ndv = max(dot(nView, viewDir), 0.0);
+      // Warm #E8C48E grazing rim weighted toward the sunlit/upper side so head, shoulders,
+      // arms, torso, and legs show an unmistakable warm edge highlight without washing out the dark core.
+      float rimBand = smoothstep(0.76, 0.22, ndv);
+      float sunBias = clamp(0.35 + max(nView.x, 0.0) * 0.72 + max(nView.y, 0.0) * 0.38, 0.30, 1.0);
+      float fresnel = pow(rimBand, 1.15) * sunBias;
+      // Linear sRGB #E8C48E = (0.807, 0.552, 0.270) boosted above the cream backdrop under ACESFilmic
+      totalEmissiveRadiance += vec3(0.86, 0.59, 0.27) * fresnel * 2.85;`,
     );
   };
 
-  material.customProgramCacheKey = () => "cantenary-mason-rim-v4";
+  material.customProgramCacheKey = () => "cantenary-mason-rim-v7";
   return material;
 }
 

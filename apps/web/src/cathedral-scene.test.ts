@@ -18,13 +18,14 @@ describe("CathedralScene intra-bay static props & mason orientation", () => {
     for (const activeSide of [-1, 1] as const) {
       const figX = activeSide * 2.18;
       const figZ = 22.76;
-      const pose = computeMasonPose(figX, figZ, activeSide);
+      const pose = computeMasonPose(figX, figZ, activeSide, 0.66);
 
       const cosY = Math.cos(pose.rotationY);
       const sinY = Math.sin(pose.rotationY);
       const worldHandX = pose.position[0] + 0.47 * cosY + 0.04 * sinY;
       const worldHandZ = pose.position[2] - 0.47 * sinY + 0.04 * cosY;
 
+      expect(pose.position[1]).toBeCloseTo(0.66, 6);
       expect(worldHandX).toBeCloseTo(pose.rodX, 6);
       expect(worldHandZ).toBeCloseTo(pose.rodZ, 6);
     }

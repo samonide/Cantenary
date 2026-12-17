@@ -8,6 +8,7 @@ import {
   type WorldState,
 } from "@cantenary/engine";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createArticulatedMasonGeometry } from "./mason-geometry.js";
 import {
   createMasonSilhouetteMaterial,
@@ -95,6 +96,7 @@ export function computeMasonPose(
   figX: number,
   figZ: number,
   activeSide: -1 | 1,
+  baseY = 0,
 ): {
   position: [number, number, number];
   rotationY: number;
@@ -103,7 +105,7 @@ export function computeMasonPose(
 } {
   const inward = -activeSide;
   return {
-    position: [figX, 0, figZ],
+    position: [figX, baseY, figZ],
     rotationY: inward > 0 ? 0 : Math.PI,
     rodX: figX + inward * 0.47,
     rodZ: figZ + inward * 0.04,
@@ -143,7 +145,7 @@ export class CathedralScene {
   private staticBoxMesh: THREE.InstancedMesh | null = null;
   private timberBoxMesh: THREE.InstancedMesh | null = null;
   private timberCylMesh: THREE.InstancedMesh | null = null;
-  private ironMesh: THREE.InstancedMesh | null = null;
+  private ironMesh: THREE.Mesh | null = null;
 
   private dustMesh: THREE.InstancedMesh;
   private dustParticles: DustParticle[] = [];
@@ -674,9 +676,14 @@ export class CathedralScene {
     const preset = getCameraPreset(newest.position[1], this.isMobile);
     const camZ = activeZ + preset.standoff;
     const focusX = newest.position[0] * (this.isMobile ? 0.42 : 0.28);
+    // Keep desktop floor-band pitch gentle enough that the Bay 04 doorway & mason stay above the 240px bottom scrim
+    const targetLookY =
+      !this.isMobile && preset.band === "floor" ? 3.55 : Math.max(4.4, preset.targetY + 0.4);
+    const initLookY =
+      !this.isMobile && preset.band === "floor" ? 3.45 : Math.max(4.1, preset.targetY + 0.1);
 
     this.camTargetPos.set(-activeSide * (this.isMobile ? 0.35 : 0.65), preset.eyeY, camZ);
-    this.lookAtTarget.set(focusX, Math.max(4.4, preset.targetY + 0.4), activeZ - 6.5);
+    this.lookAtTarget.set(focusX, targetLookY, activeZ - 6.5);
 
     if (!this.cameraInitialized) {
       this.cameraInitialized = true;
@@ -685,7 +692,7 @@ export class CathedralScene {
         this.lookAtPos.copy(this.lookAtTarget);
       } else {
         this.camPos.set(-activeSide * 0.95, preset.eyeY, camZ + 2.4);
-        this.lookAtPos.set(focusX * 0.75, Math.max(4.1, preset.targetY + 0.1), activeZ - 5.5);
+        this.lookAtPos.set(focusX * 0.75, initLookY, activeZ - 5.5);
       }
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.lookAtPos);
@@ -727,10 +734,48 @@ export class CathedralScene {
     this.timberCylMesh = null;
     this.ironMesh = null;
 
-    const stoneBoxes: Array<{ pos: THREE.Vector3; scale: THREE.Vector3; rotZ?: number; color: number }> = [];
+    const stoneBoxes: Array<{
+      pos: THREE.Vector3;
+      scale: THREE.Vector3;
+      rotX?: number;
+      rotY?: number;
+      rotZ?: number;
+      color: number;
+    }> = [];
     const timberPlanks: Array<{ pos: THREE.Vector3; scale: THREE.Vector3; color: number }> = [];
     const timberCyls: Array<{ p1: THREE.Vector3; p2: THREE.Vector3; r: number; color: number }> = [];
-    const ironParts: Array<{ pos: THREE.Vector3; scale: THREE.Vector3; rotY?: number; rotZ?: number; color: number }> = [];
+    const ironGeos: THREE.BufferGeometry[] = [];
+    const pushIronGeo = (rawGeo: THREE.BufferGeometry, colorHex: number) => {
+      const geo = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo;
+      if (geo !== rawGeo) rawGeo.dispose();
+      geo.deleteAttribute("uv");
+      if (!geo.getAttribute("normal")) geo.computeVertexNormals();
+      const count = geo.getAttribute("position").count;
+      const col = this.tmpColor.setHex(colorHex);
+      const colors = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = col.r;
+        colors[i * 3 + 1] = col.g;
+        colors[i * 3 + 2] = col.b;
+      }
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      ironGeos.push(geo);
+    };
+    const pushIronBox = (
+      pos: THREE.Vector3,
+      scale: THREE.Vector3,
+      colorHex: number,
+      rotY = 0,
+      rotZ = 0,
+    ) => {
+      const g = new THREE.BoxGeometry(1, 1, 1);
+      this.tmpObj.position.copy(pos);
+      this.tmpObj.rotation.set(0, rotY, rotZ);
+      this.tmpObj.scale.copy(scale);
+      this.tmpObj.updateMatrix();
+      g.applyMatrix4(this.tmpObj.matrix);
+      pushIronGeo(g, colorHex);
+    };
 
     // 1. Recessed #4A463E mortar cores inside piers
     const pierMaxY = new Map<string, { x: number; z: number; maxY: number }>();
@@ -785,17 +830,18 @@ export class CathedralScene {
         timberCyls.push({ p1: new THREE.Vector3(innerX, lowY, activeZ + zOffs[1]!), p2: new THREE.Vector3(outerX, lowY, activeZ + zOffs[1]!), r: 0.05, color: poleColor });
         for (const lx of [innerX, outerX]) {
           for (const dz of zOffs) {
-            ironParts.push({
-              pos: new THREE.Vector3(lx, lowY, activeZ + dz),
-              scale: new THREE.Vector3(0.18, 0.16, 0.18),
-              color: ironColor,
-            });
-            ironParts.push({
-              pos: new THREE.Vector3(lx, lowY, activeZ + dz),
-              scale: new THREE.Vector3(0.21, 0.045, 0.21),
-              rotZ: 0.48,
-              color: lashingColor,
-            });
+            pushIronBox(
+              new THREE.Vector3(lx, lowY, activeZ + dz),
+              new THREE.Vector3(0.18, 0.16, 0.18),
+              ironColor,
+            );
+            pushIronBox(
+              new THREE.Vector3(lx, lowY, activeZ + dz),
+              new THREE.Vector3(0.21, 0.045, 0.21),
+              lashingColor,
+              0,
+              0.48,
+            );
           }
         }
         const deckCenterX = (innerX + outerX) * 0.5;
@@ -824,17 +870,18 @@ export class CathedralScene {
         // Forged-iron couplers + crossed hemp lashings at every ledger-to-pole intersection
         for (const lx of [innerX, outerX]) {
           for (const dz of zOffs) {
-            ironParts.push({
-              pos: new THREE.Vector3(lx, levelY, activeZ + dz),
-              scale: new THREE.Vector3(0.18, 0.16, 0.18),
-              color: ironColor,
-            });
-            ironParts.push({
-              pos: new THREE.Vector3(lx, levelY, activeZ + dz),
-              scale: new THREE.Vector3(0.21, 0.045, 0.21),
-              rotZ: 0.48,
-              color: lashingColor,
-            });
+            pushIronBox(
+              new THREE.Vector3(lx, levelY, activeZ + dz),
+              new THREE.Vector3(0.18, 0.16, 0.18),
+              ironColor,
+            );
+            pushIronBox(
+              new THREE.Vector3(lx, levelY, activeZ + dz),
+              new THREE.Vector3(0.21, 0.045, 0.21),
+              lashingColor,
+              0,
+              0.48,
+            );
           }
         }
 
@@ -901,140 +948,218 @@ export class CathedralScene {
       color: poleColor,
     });
     // Iron drop chain (0.18m)
-    ironParts.push({
-      pos: new THREE.Vector3(lanternPos.x, bracketY - 0.09, lanternPos.z),
-      scale: new THREE.Vector3(0.024, 0.18, 0.024),
-      color: ironColor,
-    });
+    pushIronBox(
+      new THREE.Vector3(lanternPos.x, bracketY - 0.09, lanternPos.z),
+      new THREE.Vector3(0.024, 0.18, 0.024),
+      ironColor,
+    );
     // Dark forged-iron cage top & bottom caps + 4 corner bars surrounding the emissive #E89B48 core
-    ironParts.push({
-      pos: new THREE.Vector3(lanternPos.x, lanternPos.y + 0.12, lanternPos.z),
-      scale: new THREE.Vector3(0.18, 0.032, 0.18),
-      color: ironColor,
-    });
-    ironParts.push({
-      pos: new THREE.Vector3(lanternPos.x, lanternPos.y - 0.12, lanternPos.z),
-      scale: new THREE.Vector3(0.18, 0.032, 0.18),
-      color: ironColor,
-    });
+    pushIronBox(
+      new THREE.Vector3(lanternPos.x, lanternPos.y + 0.12, lanternPos.z),
+      new THREE.Vector3(0.18, 0.032, 0.18),
+      ironColor,
+    );
+    pushIronBox(
+      new THREE.Vector3(lanternPos.x, lanternPos.y - 0.12, lanternPos.z),
+      new THREE.Vector3(0.18, 0.032, 0.18),
+      ironColor,
+    );
     for (const [ox, oz] of [[-0.072, -0.072], [0.072, -0.072], [-0.072, 0.072], [0.072, 0.072]] as const) {
-      ironParts.push({
-        pos: new THREE.Vector3(lanternPos.x + ox, lanternPos.y, lanternPos.z + oz),
-        scale: new THREE.Vector3(0.02, 0.22, 0.02),
-        color: ironColor,
-      });
+      pushIronBox(
+        new THREE.Vector3(lanternPos.x + ox, lanternPos.y, lanternPos.z + oz),
+        new THREE.Vector3(0.02, 0.22, 0.02),
+        ironColor,
+      );
     }
 
     // 3. Camera-facing 2.1m x 1.0m doorway + sunlit #B8B0A0 ashlar pier backdrop at Bay 04
+    // Elevated on a 3-step dressed stone aisle dais (baseY = 0.66m) so the doorway & mason
+    // stand cleanly above the 240px bottom HUD gradient scrim on desktop (1280x800).
     const wallZ = bayCenterZ(completedBay) + 0.6;
     const wallSide = activeSide; // -1 (North pier side)
     const inward = -wallSide;    // +1 (toward nave center)
     const pierEdgeX = wallSide * (CATHEDRAL.NAVE_HALF_WIDTH - 0.55); // -4.25
     const doorCenterX = pierEdgeX + inward * 0.8;  // -3.45
     const wallRightX = doorCenterX + inward * 2.08; // -1.37
+    const baseY = 0.66;
+    const doorMidY = baseY + 1.17;
 
-    // Raised stone threshold step: 1.64m x 0.12m x 0.55m (#C7BFAF) at y = 0.06m
-    stoneBoxes.push({
-      pos: new THREE.Vector3(doorCenterX, 0.06, wallZ + 0.08),
-      scale: new THREE.Vector3(1.64, 0.12, 0.58),
-      color: 0xd6cebe,
-    });
-
-    // Two #B8B0A0 limestone jambs (0.28m wide x 2.10m tall x 0.45m deep), 1.39m center-to-center
-    // (1.11m clear so -0.18m recess projects at exact ~0.476 width/height ratio from nave camera)
-    for (const jSign of [-1, 1] as const) {
+    // 3-step stone aisle terrace/dais under doorway & mason landing
+    const terraceLeft = Math.min(doorCenterX - inward * 1.0, wallRightX);
+    const terraceRight = Math.max(doorCenterX - inward * 1.0, wallRightX);
+    const terraceW = terraceRight - terraceLeft;
+    const terraceCenterX = (terraceLeft + terraceRight) * 0.5;
+    for (let st = 0; st < 3; st++) {
       stoneBoxes.push({
-        pos: new THREE.Vector3(doorCenterX + jSign * 0.695, 1.17, wallZ),
-        scale: new THREE.Vector3(0.28, 2.1, 0.45),
-        color: 0xc8c0b0,
+        pos: new THREE.Vector3(terraceCenterX, st * 0.22 + 0.11, wallZ + 0.18),
+        scale: new THREE.Vector3(terraceW, 0.22, 0.94),
+        color: st === 2 ? 0xd6cebe : 0xc2baaa,
       });
     }
-
-    // #B8B0A0 lintel (1.75m x 0.34m x 0.50m) at y = 2.39m (clear 2.10m above 0.12m threshold) + weathered cap (#8E8677)
+    // Two broad stone entrance steps leading up to the doorway & mason landing
     stoneBoxes.push({
-      pos: new THREE.Vector3(doorCenterX, 2.39, wallZ + 0.025),
-      scale: new THREE.Vector3(1.75, 0.34, 0.5),
+      pos: new THREE.Vector3(terraceCenterX, 0.11, wallZ + 0.72),
+      scale: new THREE.Vector3(terraceW - 0.12, 0.22, 0.34),
       color: 0xc8c0b0,
     });
     stoneBoxes.push({
-      pos: new THREE.Vector3(doorCenterX, 2.61, wallZ + 0.05),
-      scale: new THREE.Vector3(1.87, 0.1, 0.56),
-      color: 0x999182,
+      pos: new THREE.Vector3(terraceCenterX, 0.33, wallZ + 0.6),
+      scale: new THREE.Vector3(terraceW - 0.24, 0.22, 0.24),
+      color: 0xd0c8b8,
     });
 
-    // Recessed (-0.18m from jamb front face) 4-plank weathered oak door (#5A4634 / #4A392A) with #1E1813 grooves
+    // Stepped & chamfered stone threshold sill (baseY .. baseY + 0.12m) with projecting nosing
+    stoneBoxes.push({
+      pos: new THREE.Vector3(doorCenterX, baseY + 0.06, wallZ + 0.08),
+      scale: new THREE.Vector3(1.74, 0.12, 0.6),
+      color: 0xd6cebe,
+    });
+    stoneBoxes.push({
+      pos: new THREE.Vector3(doorCenterX, baseY + 0.105, wallZ + 0.11),
+      scale: new THREE.Vector3(1.82, 0.055, 0.66),
+      color: 0xede8de,
+    });
+
+    // 3-order stepped & chamfered limestone jambs (clear 1.11m width x 2.10m height -> ~0.476 ratio)
+    for (const jSign of [-1, 1] as const) {
+      // Inner recessed doorstop reveal
+      stoneBoxes.push({
+        pos: new THREE.Vector3(doorCenterX + jSign * 0.6, doorMidY, wallZ - 0.02),
+        scale: new THREE.Vector3(0.09, 2.1, 0.3),
+        color: 0xbdb5a5,
+      });
+      // Middle carved order shaft + 45-degree chamfered arris + carved base plinth & capital
+      stoneBoxes.push({
+        pos: new THREE.Vector3(doorCenterX + jSign * 0.69, doorMidY - 0.01, wallZ + 0.02),
+        scale: new THREE.Vector3(0.11, 1.76, 0.4),
+        color: 0xc8c0b0,
+      });
+      stoneBoxes.push({
+        pos: new THREE.Vector3(doorCenterX + jSign * 0.635, doorMidY - 0.01, wallZ + 0.215),
+        scale: new THREE.Vector3(0.065, 1.76, 0.065),
+        rotY: Math.PI / 4,
+        color: 0xd6cebe,
+      });
+      stoneBoxes.push({
+        pos: new THREE.Vector3(doorCenterX + jSign * 0.69, baseY + 0.21, wallZ + 0.03),
+        scale: new THREE.Vector3(0.15, 0.18, 0.44),
+        color: 0xd6cebe,
+      });
+      stoneBoxes.push({
+        pos: new THREE.Vector3(doorCenterX + jSign * 0.69, baseY + 2.14, wallZ + 0.04),
+        scale: new THREE.Vector3(0.17, 0.16, 0.46),
+        color: 0xd6cebe,
+      });
+      // Outer jamb pier
+      stoneBoxes.push({
+        pos: new THREE.Vector3(doorCenterX + jSign * 0.79, doorMidY, wallZ + 0.03),
+        scale: new THREE.Vector3(0.16, 2.1, 0.48),
+        color: 0xc2baaa,
+      });
+    }
+
+    // Carved lintel: recessed soffit architrave + dressed lintel + projecting keystone + chamfered dripstone cornice + corbels
+    stoneBoxes.push({
+      pos: new THREE.Vector3(doorCenterX, baseY + 2.275, wallZ - 0.01),
+      scale: new THREE.Vector3(1.44, 0.11, 0.36),
+      color: 0xb8b0a0,
+    });
+    stoneBoxes.push({
+      pos: new THREE.Vector3(doorCenterX, baseY + 2.41, wallZ + 0.03),
+      scale: new THREE.Vector3(1.76, 0.25, 0.48),
+      color: 0xc8c0b0,
+    });
+    stoneBoxes.push({
+      pos: new THREE.Vector3(doorCenterX, baseY + 2.42, wallZ + 0.055),
+      scale: new THREE.Vector3(0.24, 0.31, 0.54),
+      color: 0xd6cebe,
+    });
+    stoneBoxes.push({
+      pos: new THREE.Vector3(doorCenterX, baseY + 2.58, wallZ + 0.075),
+      scale: new THREE.Vector3(2.02, 0.11, 0.58),
+      color: 0x9e9687,
+    });
+    stoneBoxes.push({
+      pos: new THREE.Vector3(doorCenterX, baseY + 2.63, wallZ + 0.33),
+      scale: new THREE.Vector3(1.98, 0.08, 0.08),
+      rotX: Math.PI / 4,
+      color: 0xb5ad9d,
+    });
+    for (const cSign of [-1, 1] as const) {
+      stoneBoxes.push({
+        pos: new THREE.Vector3(doorCenterX + cSign * 0.94, baseY + 2.48, wallZ + 0.065),
+        scale: new THREE.Vector3(0.13, 0.18, 0.56),
+        color: 0x999182,
+      });
+    }
+
+    // Recessed (-0.18m from jamb front face) 4-plank weathered oak door (#5E4A37 / #4E3C2C) with #1E1813 grooves
     timberPlanks.push({
-      pos: new THREE.Vector3(doorCenterX, 1.17, wallZ - 0.015),
+      pos: new THREE.Vector3(doorCenterX, doorMidY, wallZ + 0.015),
       scale: new THREE.Vector3(1.11, 2.1, 0.04),
       color: 0x1e1813,
     });
     const doorPlankCount = 4;
     const doorGroove = 0.022;
     const doorPlankW = (1.11 - doorGroove * (doorPlankCount + 1)) / doorPlankCount;
-    const doorPlankTones = [0x5a4634, 0x4a392a, 0x544130, 0x473628];
+    const doorPlankTones = [0x5e4a37, 0x4e3c2c, 0x584432, 0x4b392a];
     for (let dp = 0; dp < doorPlankCount; dp++) {
       const dpx = doorCenterX - 0.555 + doorGroove + doorPlankW * 0.5 + dp * (doorPlankW + doorGroove);
       timberPlanks.push({
-        pos: new THREE.Vector3(dpx, 1.17, wallZ + 0.015),
+        pos: new THREE.Vector3(dpx, doorMidY, wallZ + 0.045),
         scale: new THREE.Vector3(doorPlankW, 2.08, 0.055),
         color: doorPlankTones[dp % doorPlankTones.length]!,
       });
     }
 
-    // 2 forged-iron strap hinges (#4F4B46 metallic sheen) + decorative spear tips + iron ring handle
-    for (const hingeY of [0.68, 1.66]) {
-      ironParts.push({
-        pos: new THREE.Vector3(doorCenterX - 0.07, hingeY, wallZ + 0.058),
-        scale: new THREE.Vector3(0.84, 0.065, 0.032),
-        color: 0x6b665f,
-      });
-      ironParts.push({
-        pos: new THREE.Vector3(doorCenterX + 0.35, hingeY, wallZ + 0.06),
-        scale: new THREE.Vector3(0.08, 0.11, 0.034),
-        rotZ: Math.PI / 4,
-        color: 0x736d65,
-      });
+    // 2 dark forged-iron arrow-ended strap hinges + dark forged-iron torus ring handle on escutcheon plate
+    for (const hingeOffset of [0.68, 1.66]) {
+      const hingeY = baseY + hingeOffset;
+      pushIronBox(
+        new THREE.Vector3(doorCenterX - 0.07, hingeY, wallZ + 0.088),
+        new THREE.Vector3(0.84, 0.065, 0.028),
+        0x22252c,
+      );
+      pushIronBox(
+        new THREE.Vector3(doorCenterX + 0.35, hingeY, wallZ + 0.09),
+        new THREE.Vector3(0.08, 0.11, 0.03),
+        0x262931,
+        0,
+        Math.PI / 4,
+      );
     }
-    // Iron handle escutcheon plate + ring pull on right side of door
-    const handleX = doorCenterX + 0.34;
-    const handleY = 1.14;
-    ironParts.push({
-      pos: new THREE.Vector3(handleX, handleY, wallZ + 0.058),
-      scale: new THREE.Vector3(0.07, 0.18, 0.028),
-      color: 0x6b665f,
-    });
-    ironParts.push({
-      pos: new THREE.Vector3(handleX, handleY - 0.06, wallZ + 0.088),
-      scale: new THREE.Vector3(0.11, 0.022, 0.022),
-      color: 0x827c73,
-    });
-    ironParts.push({
-      pos: new THREE.Vector3(handleX - 0.048, handleY - 0.015, wallZ + 0.088),
-      scale: new THREE.Vector3(0.022, 0.095, 0.022),
-      color: 0x827c73,
-    });
-    ironParts.push({
-      pos: new THREE.Vector3(handleX + 0.048, handleY - 0.015, wallZ + 0.088),
-      scale: new THREE.Vector3(0.022, 0.095, 0.022),
-      color: 0x827c73,
-    });
+    // Dark forged-iron escutcheon plate + forged staple boss + true TorusGeometry ring handle
+    const handleX = doorCenterX + 0.15;
+    const handleY = baseY + 1.08;
+    pushIronBox(
+      new THREE.Vector3(handleX, handleY, wallZ + 0.084),
+      new THREE.Vector3(0.078, 0.21, 0.018),
+      0x1c1e24,
+    );
+    const stapleGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.036, 8);
+    stapleGeo.rotateX(Math.PI / 2);
+    stapleGeo.translate(handleX, handleY + 0.055, wallZ + 0.102);
+    pushIronGeo(stapleGeo, 0x181a20);
+    const ringGeo = new THREE.TorusGeometry(0.068, 0.017, 10, 20);
+    ringGeo.translate(handleX, handleY - 0.008, wallZ + 0.114);
+    pushIronGeo(ringGeo, 0x14161a);
 
     // Sunlit dressed ashlar pier backdrop panel right beside doorway, directly behind the 1.75m mason + 2.0m rod
-    const backdropLeftX = doorCenterX + inward * 0.835; // flush with right jamb outer edge
-    const backdropW = Math.abs(wallRightX - backdropLeftX); // 1.30m
+    const backdropLeftX = doorCenterX + inward * 0.87; // flush with outer jamb pier edge
+    const backdropW = Math.abs(wallRightX - backdropLeftX);
     const backdropCenterX = (backdropLeftX + wallRightX) * 0.5;
     const ashlarTones = [0xffffff, 0xfbf7ef, 0xffffff, 0xf5efe4];
-    for (let c = 0; c < 9; c++) {
-      const cy = c * CATHEDRAL.COURSE_STEP + CATHEDRAL.ASHLAR_H * 0.5;
+    for (let c = 0; c < 10; c++) {
+      const cy = baseY + c * CATHEDRAL.COURSE_STEP + CATHEDRAL.ASHLAR_H * 0.5;
       const colA = ashlarTones[c % ashlarTones.length]!;
-      if (cy < 2.66) {
+      if (cy < baseY + 2.66) {
         stoneBoxes.push({
           pos: new THREE.Vector3(backdropCenterX, cy, wallZ),
           scale: new THREE.Vector3(backdropW, CATHEDRAL.ASHLAR_H, 0.45),
           color: colA,
         });
       } else {
-        const spanLeft = doorCenterX - inward * 0.82;
+        const spanLeft = doorCenterX - inward * 0.86;
         const spanW = Math.abs(wallRightX - spanLeft);
         const midX = (wallRightX + spanLeft) * 0.5;
         stoneBoxes.push({
@@ -1045,10 +1170,10 @@ export class CathedralScene {
       }
     }
 
-    // Articulated 1.75m mason silhouette standing directly in front of the sunlit #B8B0A0/#D6CEBE ashlar pier panel
+    // Articulated 1.75m mason silhouette standing on the stone dais in front of the sunlit ashlar backdrop
     const figX = backdropCenterX - inward * 0.16; // -2.18 on North, +2.18 on South
-    const figZ = wallZ + 0.56;                    // 22.76
-    const masonPose = computeMasonPose(figX, figZ, wallSide as -1 | 1);
+    const figZ = wallZ + 0.5;                     // squarely on the dais landing
+    const masonPose = computeMasonPose(figX, figZ, wallSide as -1 | 1, baseY);
     this.masonMesh.position.set(...masonPose.position);
     this.masonMesh.rotation.set(0, masonPose.rotationY, 0);
     this.masonMesh.visible = true;
@@ -1056,19 +1181,19 @@ export class CathedralScene {
     // Position Marin's allowed grazing warm fill light (#E8C48E, intensity 0.9, distance 4.5m)
     // slightly behind the mason's plane so it back-lights the Bay 04 ashlar panel, grazes his
     // shoulder/head rim without washing out his dark front silhouette, and rakes the oak door/hinges
-    this.figureFillLight.position.set(doorCenterX + inward * 0.95, 1.38, wallZ + 0.34);
+    this.figureFillLight.position.set(doorCenterX + inward * 0.95, baseY + 1.38, wallZ + 0.34);
 
     // 2.0m graduated surveyor's rod held by mason's extended arm on both North and South sides
     const { rodX, rodZ } = masonPose;
     timberCyls.push({
-      p1: new THREE.Vector3(rodX, 0, rodZ),
-      p2: new THREE.Vector3(rodX, 2.0, rodZ),
+      p1: new THREE.Vector3(rodX, baseY, rodZ),
+      p2: new THREE.Vector3(rodX, baseY + 2.0, rodZ),
       r: 0.022,
       color: 0x1b1e24,
     });
     for (const h of [0.5, 1.0, 1.5, 1.95]) {
       stoneBoxes.push({
-        pos: new THREE.Vector3(rodX, h, rodZ),
+        pos: new THREE.Vector3(rodX, baseY + h, rodZ),
         scale: new THREE.Vector3(0.06, 0.1, 0.06),
         color: 0xede8de,
       });
@@ -1089,7 +1214,7 @@ export class CathedralScene {
     boxMesh.receiveShadow = !this.isMobile;
     stoneBoxes.forEach((b, i) => {
       this.tmpObj.position.copy(b.pos);
-      this.tmpObj.rotation.set(0, 0, b.rotZ ?? 0);
+      this.tmpObj.rotation.set(b.rotX ?? 0, b.rotY ?? 0, b.rotZ ?? 0);
       this.tmpObj.scale.copy(b.scale);
       this.tmpObj.updateMatrix();
       boxMesh.setMatrixAt(i, this.tmpObj.matrix);
@@ -1141,26 +1266,21 @@ export class CathedralScene {
     this.timberCylMesh = cylMesh;
     this.scene.add(cylMesh);
 
-    // Build merged InstancedMesh for forged-iron hinges, ring handle, scaffold couplers, lashings, & lantern cage
-    const ironGeo = new THREE.BoxGeometry(1, 1, 1);
+    // Build merged Mesh for forged-iron hinges, torus ring handle, scaffold couplers, lashings, & lantern cage
+    const mergedIronGeo = mergeGeometries(ironGeos, false);
+    for (const g of ironGeos) g.dispose();
+    if (!mergedIronGeo) {
+      throw new Error("Failed to merge forged-iron static prop geometry");
+    }
     const ironMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.45,
-      metalness: 0.5,
+      vertexColors: true,
+      roughness: 0.36,
+      metalness: 0.58,
     });
-    const ironMesh = new THREE.InstancedMesh(ironGeo, ironMat, ironParts.length);
+    const ironMesh = new THREE.Mesh(mergedIronGeo, ironMat);
     ironMesh.castShadow = !this.isMobile;
     ironMesh.receiveShadow = !this.isMobile;
-    ironParts.forEach((p, i) => {
-      this.tmpObj.position.copy(p.pos);
-      this.tmpObj.rotation.set(0, p.rotY ?? 0, p.rotZ ?? 0);
-      this.tmpObj.scale.copy(p.scale);
-      this.tmpObj.updateMatrix();
-      ironMesh.setMatrixAt(i, this.tmpObj.matrix);
-      ironMesh.setColorAt(i, this.tmpColor.setHex(p.color));
-    });
-    ironMesh.instanceMatrix.needsUpdate = true;
-    if (ironMesh.instanceColor) ironMesh.instanceColor.needsUpdate = true;
     this.ironMesh = ironMesh;
     this.scene.add(ironMesh);
   }
