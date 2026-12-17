@@ -109,15 +109,14 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
           vec3 colFresh = vec3(0.839, 0.808, 0.745);     // #D6CEBE fresh-cut highlight
           vec3 colMortar = vec3(0.240, 0.225, 0.198);    // recessed #4A463E mortar seam
 
-          // Per-face 2D world-space 2-octave value noise + chisel tool-marks + micro-pitting (scale 18.0)
+          // Per-face 2D world-space 2-octave value noise + horizontal chisel striations + micro-pitting (scale 18.0)
           vec2 fuv = faceWorldUV(vWorldPos, vWorldNorm);
           float oct1 = valueNoise2D(fuv * 1.9);
           float oct2 = valueNoise2D(fuv * 4.8);
-          float chisel = valueNoise2D(vec2(fuv.x * 2.4, fuv.y * 14.5));
+          float chisel = valueNoise2D(vec2(fuv.x * 2.2, fuv.y * 12.0));
           float microPit = valueNoise2D(fuv * 18.0);
-          float grain = ((oct1 * 0.6 + oct2 * 0.4) - 0.5) * 0.22
-                      + (chisel - 0.5) * 0.11
-                      + (microPit - 0.5) * 0.13;
+          float grain = ((oct1 * 0.65 + oct2 * 0.35) - 0.5) * 0.18
+                      + ((chisel * 0.6 + microPit * 0.4) - 0.5) * 0.11;
 
           // Vertical weathering streaks, damp pier base, & soot-darkened undersides
           float baseDamp = 1.0 - smoothstep(0.0, 2.9, vCourseY);
@@ -130,13 +129,16 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
           // Per-instance ±9% tonal variation so adjacent dressed blocks read individually
           stoneCol *= (1.0 + (vJitter - 0.5) * 0.18 + grain);
 
-          // Distance-faded recessed mortar rim & chipped arris edge darkening
+          // Distance-faded dressed edge chamfer/AO (#5C564D within 0.025m) & recessed #4A463E mortar seam
           float camDist = length(cameraPosition - vWorldPos);
           float mortarFade = 1.0 - smoothstep(14.0, 36.0, camDist);
           vec3 edgeDist = vec3(0.5) - abs(vLocalPos);
           float minEdge = min(min(edgeDist.x, edgeDist.y), edgeDist.z);
-          float chip = (microPit - 0.5) * 0.025;
-          float mortarMask = (1.0 - smoothstep(0.014, 0.068 + chip, minEdge)) * mortarFade * 0.66;
+          float chip = (microPit - 0.5) * 0.018;
+          vec3 colChamfer = vec3(0.361, 0.337, 0.302); // #5C564D dressed arris chamfer/AO
+          float chamferMask = (1.0 - smoothstep(0.022, 0.085 + chip, minEdge)) * mortarFade * 0.18;
+          stoneCol = mix(stoneCol, colChamfer, chamferMask);
+          float mortarMask = (1.0 - smoothstep(0.008, 0.032 + chip, minEdge)) * mortarFade * 0.72;
           stoneCol = mix(stoneCol, colMortar, mortarMask);
 
           // Fresh-stone exponential cooling exp(-max(0, uNow - aPlacedAt) / 3.2)
@@ -144,6 +146,12 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
           stoneCol = mix(stoneCol, colFresh, cool);
 
           diffuseColor.rgb *= stoneCol;`,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+          float roughOct2 = valueNoise2D(faceWorldUV(vWorldPos, vWorldNorm) * 4.8);
+          roughnessFactor = clamp(0.82 + (roughOct2 - 0.5) * 0.18, 0.78, 0.98);`,
         )
         .replace(
           "#include <normal_fragment_maps>",
@@ -165,7 +173,7 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
   };
 
   material.customProgramCacheKey = () =>
-    isMobile ? "cantenary-stone-v1.2-mobile" : "cantenary-stone-v1.2-desktop";
+    isMobile ? "cantenary-stone-v1.3-mobile" : "cantenary-stone-v1.3-desktop";
 
   return {
     material,
@@ -180,10 +188,10 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
  * larch/oak poles & plank catwalks stay matte brown (#6B5340/#8A6A4F) under warm light
  * instead of turning saturated orange.
  */
-export function createTimberMaterial(): THREE.MeshStandardMaterial {
+export function createTimberMaterial(roughness = 0.95): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.96,
+    roughness,
     metalness: 0.0,
   });
 
@@ -246,7 +254,7 @@ export function createTimberMaterial(): THREE.MeshStandardMaterial {
 export function createMasonSilhouetteMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     color: 0x1b1e24,
-    roughness: 0.9,
+    roughness: 0.75,
     metalness: 0.0,
   });
 
@@ -255,13 +263,12 @@ export function createMasonSilhouetteMaterial(): THREE.MeshStandardMaterial {
       "#include <emissivemap_fragment>",
       `#include <emissivemap_fragment>
       vec3 viewDir = normalize(vViewPosition);
-      float fresnel = pow(1.0 - clamp(dot(normalize(normal), viewDir), 0.0, 1.0), 2.2);
-      float rightSide = smoothstep(-0.15, 0.65, normalize(normal).x);
-      totalEmissiveRadiance += vec3(0.910, 0.769, 0.557) * fresnel * (0.35 + 0.65 * rightSide) * 0.95;`,
+      float fresnel = pow(1.0 - max(dot(normalize(normal), viewDir), 0.0), 2.8);
+      totalEmissiveRadiance += vec3(0.91, 0.77, 0.56) * fresnel * 0.48;`,
     );
   };
 
-  material.customProgramCacheKey = () => "cantenary-mason-rim-v1";
+  material.customProgramCacheKey = () => "cantenary-mason-rim-v2";
   return material;
 }
 

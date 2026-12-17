@@ -96,6 +96,7 @@ export class CathedralScene {
   private readonly sunLight: THREE.DirectionalLight;
   private readonly rimLight: THREE.DirectionalLight;
   private readonly lanternLight: THREE.PointLight;
+  private readonly lanternCore: THREE.Mesh;
   private readonly floorMesh: THREE.Mesh;
   private readonly hoistRope: THREE.Mesh;
   private readonly masonMesh: THREE.Mesh;
@@ -227,6 +228,14 @@ export class CathedralScene {
     this.lanternLight = new THREE.PointLight(0xe89b48, 28.0, 14, 2);
     this.lanternLight.castShadow = false;
     this.scene.add(this.lanternLight);
+
+    // Emissive #E89B48 lantern core seated inside the iron cage on the scaffold bracket
+    this.lanternCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.062, 0.062, 0.19, 8),
+      new THREE.MeshBasicMaterial({ color: 0xe89b48 }),
+    );
+    this.lanternCore.visible = false;
+    this.scene.add(this.lanternCore);
 
     // Visible taut hoist rope above active stone (§2 & §6)
     this.hoistRope = new THREE.Mesh(
@@ -612,13 +621,18 @@ export class CathedralScene {
     this.rimLight.target.position.set(activeSide * CATHEDRAL.NAVE_HALF_WIDTH, 2.5, activeZ);
     this.rimLight.target.updateMatrixWorld();
 
-    // Mason's lantern anchored at active scaffold platform (facing the nave interior)
+    // Mason's lantern anchored via 0.35m timber bracket + 0.18m iron drop chain off front inner scaffold pole
+    const activeInnerX = activeSide * (CATHEDRAL.NAVE_HALF_WIDTH - 1.35);
+    const lanternZ = activeZ + 1.1;
+    const bracketY = Math.max(3.6, Math.min(site.lanternPosition[1] + 0.3, 6.2));
     const lanternPos = new THREE.Vector3(
-      site.lanternPosition[0],
-      site.lanternPosition[1],
-      activeZ + 0.55,
+      activeInnerX - activeSide * 0.35,
+      bracketY - 0.3,
+      lanternZ,
     );
     this.lanternLight.position.copy(lanternPos);
+    this.lanternCore.position.copy(lanternPos);
+    this.lanternCore.visible = true;
     this.floorMesh.position.z = activeZ - 14;
 
     if (site.activeBay !== this.lastActiveBay || isInitialLoad) {
@@ -707,58 +721,72 @@ export class CathedralScene {
       });
     }
 
-    // 2. Rough weathered brown timber scaffolding, rope lashings, & staggered plank catwalks
-    const timberTones = [0x6b5440, 0x5d4836, 0x745c46, 0x634d3a];
-    const lashingColor = 0x26201b;
+    // 2. Desaturated weathered oak/larch scaffolding, iron couplers, 4-plank catwalks, toe-boards, & guardrails
+    const poleColor = 0x594b3c;
+    const plankTones = [0x6b5a48, 0x574839];
+    const couplerColor = 0x262523;
     const scaffoldH = CATHEDRAL.PIER_SPRING_Y + 2.8;
     const zOffs = [-1.1, 1.1];
-    let toneIdx = 0;
-    const nextTimber = () => timberTones[toneIdx++ % timberTones.length]!;
+    let plankIdx = 0;
 
     for (const side of [-1, 1] as const) {
       const innerX = side * (CATHEDRAL.NAVE_HALF_WIDTH - 1.35);
       const outerX = side * (CATHEDRAL.NAVE_HALF_WIDTH - 0.15);
 
       for (const dz of zOffs) {
-        timberCyls.push({ p1: new THREE.Vector3(innerX, 0, activeZ + dz), p2: new THREE.Vector3(innerX, scaffoldH, activeZ + dz), r: 0.06, color: nextTimber() });
-        timberCyls.push({ p1: new THREE.Vector3(outerX, 0, activeZ + dz), p2: new THREE.Vector3(outerX, scaffoldH, activeZ + dz), r: 0.06, color: nextTimber() });
+        timberCyls.push({ p1: new THREE.Vector3(innerX, 0, activeZ + dz), p2: new THREE.Vector3(innerX, scaffoldH, activeZ + dz), r: 0.06, color: poleColor });
+        timberCyls.push({ p1: new THREE.Vector3(outerX, 0, activeZ + dz), p2: new THREE.Vector3(outerX, scaffoldH, activeZ + dz), r: 0.06, color: poleColor });
       }
 
       for (let levelY = 2.8; levelY <= scaffoldH - 0.5; levelY += 2.8) {
-        timberCyls.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[0]!), p2: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), r: 0.052, color: nextTimber() });
-        timberCyls.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[0]!), p2: new THREE.Vector3(outerX, levelY, activeZ + zOffs[0]!), r: 0.05, color: nextTimber() });
-        timberCyls.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), p2: new THREE.Vector3(outerX, levelY, activeZ + zOffs[1]!), r: 0.05, color: nextTimber() });
-        timberCyls.push({ p1: new THREE.Vector3(innerX, levelY - 2.8, activeZ + zOffs[0]!), p2: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), r: 0.044, color: nextTimber() });
+        timberCyls.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[0]!), p2: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), r: 0.052, color: poleColor });
+        timberCyls.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[0]!), p2: new THREE.Vector3(outerX, levelY, activeZ + zOffs[0]!), r: 0.05, color: poleColor });
+        timberCyls.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), p2: new THREE.Vector3(outerX, levelY, activeZ + zOffs[1]!), r: 0.05, color: poleColor });
+        timberCyls.push({ p1: new THREE.Vector3(innerX, levelY - 2.8, activeZ + zOffs[0]!), p2: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), r: 0.044, color: poleColor });
 
-        // Rope lashings at scaffold joints
+        // Iron couplers / hemp lashings (0.14m collars at every ledger-to-pole intersection)
         for (const lx of [innerX, outerX]) {
           for (const dz of zOffs) {
             timberCyls.push({
-              p1: new THREE.Vector3(lx, levelY - 0.08, activeZ + dz),
-              p2: new THREE.Vector3(lx, levelY + 0.08, activeZ + dz),
-              r: 0.082,
-              color: lashingColor,
+              p1: new THREE.Vector3(lx, levelY - 0.07, activeZ + dz),
+              p2: new THREE.Vector3(lx, levelY + 0.07, activeZ + dz),
+              r: 0.078,
+              color: couplerColor,
             });
           }
         }
 
-        // Staggered multi-board plank catwalk decks (leave open hoist well at 5.6m on active side)
+        // 4 spaced catwalk planks (0.22m wide, 0.03m gap, 0.055m high) + 0.14m toe-board + +0.95m guardrail
         const isHoistWell = side === activeSide && Math.abs(levelY - 5.6) < 0.2;
         if (!isHoistWell) {
-          const deckMinX = Math.min(innerX, outerX);
-          const deckWidth = Math.abs(outerX - innerX);
+          const deckCenterX = (innerX + outerX) * 0.5;
           const boardCount = 4;
-          const boardGap = 0.035;
-          const boardW = (deckWidth - boardGap * (boardCount - 1)) / boardCount;
+          const boardW = 0.22;
+          const boardGap = 0.03;
+          const totalW = boardCount * boardW + (boardCount - 1) * boardGap;
+          const startX = deckCenterX - totalW * 0.5 + boardW * 0.5;
           for (let b = 0; b < boardCount; b++) {
-            const bx = deckMinX + boardW * 0.5 + b * (boardW + boardGap);
-            const staggerZ = (b % 2 === 0 ? -0.07 : 0.08);
+            const bx = startX + b * (boardW + boardGap);
+            const staggerZ = b % 2 === 0 ? -0.05 : 0.06;
             timberPlanks.push({
-              pos: new THREE.Vector3(bx, levelY + 0.065, activeZ + staggerZ),
-              scale: new THREE.Vector3(boardW, 0.05, 2.52),
-              color: nextTimber(),
+              pos: new THREE.Vector3(bx, levelY + 0.068, activeZ + staggerZ),
+              scale: new THREE.Vector3(boardW, 0.055, 2.42),
+              color: plankTones[plankIdx++ % plankTones.length]!,
             });
           }
+          // 0.14m timber toe-board along inner edge
+          timberPlanks.push({
+            pos: new THREE.Vector3(innerX, levelY + 0.125, activeZ),
+            scale: new THREE.Vector3(0.045, 0.14, 2.28),
+            color: 0x574839,
+          });
+          // Horizontal guardrail pole at levelY + 0.95m along inner edge
+          timberCyls.push({
+            p1: new THREE.Vector3(innerX, levelY + 0.95, activeZ + zOffs[0]!),
+            p2: new THREE.Vector3(innerX, levelY + 0.95, activeZ + zOffs[1]!),
+            r: 0.042,
+            color: poleColor,
+          });
         }
       }
 
@@ -766,7 +794,7 @@ export class CathedralScene {
         p1: new THREE.Vector3(innerX, scaffoldH - 0.2, activeZ),
         p2: new THREE.Vector3(side * (CATHEDRAL.NAVE_HALF_WIDTH + 0.6), scaffoldH - 0.2, activeZ),
         r: 0.068,
-        color: nextTimber(),
+        color: poleColor,
       });
     }
 
@@ -774,91 +802,134 @@ export class CathedralScene {
     const springY = CATHEDRAL.PIER_SPRING_Y;
     const span = CATHEDRAL.NAVE_HALF_WIDTH - 0.65;
     const apex = new THREE.Vector3(0, springY + CATHEDRAL.TRANSVERSE_RISE - 0.55, activeZ);
-    timberCyls.push({ p1: new THREE.Vector3(-span, springY, activeZ), p2: new THREE.Vector3(span, springY, activeZ), r: 0.066, color: nextTimber() });
-    timberCyls.push({ p1: new THREE.Vector3(0, springY, activeZ), p2: apex, r: 0.06, color: nextTimber() });
-    timberCyls.push({ p1: new THREE.Vector3(-span, springY, activeZ), p2: new THREE.Vector3(-span * 0.55, springY + 3.2, activeZ), r: 0.054, color: nextTimber() });
-    timberCyls.push({ p1: new THREE.Vector3(span, springY, activeZ), p2: new THREE.Vector3(span * 0.55, springY + 3.2, activeZ), r: 0.054, color: nextTimber() });
-    timberCyls.push({ p1: new THREE.Vector3(-span * 0.55, springY + 3.2, activeZ), p2: apex, r: 0.054, color: nextTimber() });
-    timberCyls.push({ p1: new THREE.Vector3(span * 0.55, springY + 3.2, activeZ), p2: apex, r: 0.054, color: nextTimber() });
+    timberCyls.push({ p1: new THREE.Vector3(-span, springY, activeZ), p2: new THREE.Vector3(span, springY, activeZ), r: 0.066, color: poleColor });
+    timberCyls.push({ p1: new THREE.Vector3(0, springY, activeZ), p2: apex, r: 0.06, color: poleColor });
+    timberCyls.push({ p1: new THREE.Vector3(-span, springY, activeZ), p2: new THREE.Vector3(-span * 0.55, springY + 3.2, activeZ), r: 0.054, color: poleColor });
+    timberCyls.push({ p1: new THREE.Vector3(span, springY, activeZ), p2: new THREE.Vector3(span * 0.55, springY + 3.2, activeZ), r: 0.054, color: poleColor });
+    timberCyls.push({ p1: new THREE.Vector3(-span * 0.55, springY + 3.2, activeZ), p2: apex, r: 0.054, color: poleColor });
+    timberCyls.push({ p1: new THREE.Vector3(span * 0.55, springY + 3.2, activeZ), p2: apex, r: 0.054, color: poleColor });
 
-    // Lantern housing cylinder (dark iron housing + warm amber glass core)
+    // Anchored lantern: 0.35m horizontal timber bracket + 0.18m iron drop chain + dark iron cage frame
+    const activeInnerX = activeSide * (CATHEDRAL.NAVE_HALF_WIDTH - 1.35);
+    const bracketY = lanternPos.y + 0.3;
     timberCyls.push({
-      p1: new THREE.Vector3(lanternPos.x, lanternPos.y - 0.12, lanternPos.z),
-      p2: new THREE.Vector3(lanternPos.x, lanternPos.y + 0.12, lanternPos.z),
-      r: 0.085,
-      color: 0xd99242,
+      p1: new THREE.Vector3(activeInnerX, bracketY, lanternPos.z),
+      p2: new THREE.Vector3(lanternPos.x, bracketY, lanternPos.z),
+      r: 0.032,
+      color: poleColor,
     });
+    // Iron drop chain (0.18m)
+    timberCyls.push({
+      p1: new THREE.Vector3(lanternPos.x, bracketY, lanternPos.z),
+      p2: new THREE.Vector3(lanternPos.x, bracketY - 0.18, lanternPos.z),
+      r: 0.012,
+      color: couplerColor,
+    });
+    // Dark iron cage top & bottom caps + 4 corner bars surrounding the emissive #E89B48 core
+    timberCyls.push({
+      p1: new THREE.Vector3(lanternPos.x, lanternPos.y + 0.105, lanternPos.z),
+      p2: new THREE.Vector3(lanternPos.x, lanternPos.y + 0.135, lanternPos.z),
+      r: 0.095,
+      color: couplerColor,
+    });
+    timberCyls.push({
+      p1: new THREE.Vector3(lanternPos.x, lanternPos.y - 0.135, lanternPos.z),
+      p2: new THREE.Vector3(lanternPos.x, lanternPos.y - 0.105, lanternPos.z),
+      r: 0.095,
+      color: couplerColor,
+    });
+    for (const [ox, oz] of [[-0.072, -0.072], [0.072, -0.072], [-0.072, 0.072], [0.072, 0.072]] as const) {
+      timberCyls.push({
+        p1: new THREE.Vector3(lanternPos.x + ox, lanternPos.y - 0.11, lanternPos.z + oz),
+        p2: new THREE.Vector3(lanternPos.x + ox, lanternPos.y + 0.11, lanternPos.z + oz),
+        r: 0.01,
+        color: couplerColor,
+      });
+    }
 
-    // 3. Camera-facing sunlit ashlar screen wall at Bay 04 containing:
-    //    - 2.1m x 1.0m chamfered pointed Gothic doorway facing +Z (exact 1.0/2.1 = 0.476 ratio)
-    //    - sunlit #B8B0A0 dressed ashlar backdrop directly behind the 1.75m human silhouette + 2.0m rod
+    // 3. Camera-facing 2.1m x 1.0m doorway + sunlit #B8B0A0 ashlar pier backdrop at Bay 04
     const wallZ = bayCenterZ(completedBay) + 0.6;
     const wallSide = activeSide; // -1 (North pier side)
     const inward = -wallSide;    // +1 (toward nave center)
     const pierEdgeX = wallSide * (CATHEDRAL.NAVE_HALF_WIDTH - 0.55); // -4.25
     const doorCenterX = pierEdgeX + inward * 0.8;  // -3.45
-    const wallRightX = doorCenterX + inward * 1.9; // -1.55
+    const wallRightX = doorCenterX + inward * 2.08; // -1.37
 
-    // Dressed ashlar courses for the camera-facing doorway jambs, arch spandrel, & sunlit mason backdrop
-    // Tuned so grazing 18deg sunlight renders the lit pier backdrop at true #B8B0A0 (~7.5:1 silhouette contrast)
-    const ashlarTones = [0xf2ece0, 0xeae3d5, 0xf6f0e4, 0xe2dacb];
+    // Raised stone threshold step: 1.64m x 0.12m x 0.55m (#C7BFAF) at y = 0.06m
+    stoneBoxes.push({
+      pos: new THREE.Vector3(doorCenterX, 0.06, wallZ + 0.05),
+      scale: new THREE.Vector3(1.64, 0.12, 0.55),
+      color: 0xc7bfaf,
+    });
+
+    // Two #B8B0A0 limestone jambs (0.28m wide x 2.10m tall x 0.45m deep), 1.28m center-to-center (1.00m clear)
+    for (const jSign of [-1, 1] as const) {
+      stoneBoxes.push({
+        pos: new THREE.Vector3(doorCenterX + jSign * 0.64, 1.17, wallZ),
+        scale: new THREE.Vector3(0.28, 2.1, 0.45),
+        color: 0xb8b0a0,
+      });
+    }
+
+    // #B8B0A0 lintel (1.64m x 0.34m x 0.50m) at y = 2.27m + weathered cap (1.76m x 0.10m x 0.56m, #8E8677)
+    stoneBoxes.push({
+      pos: new THREE.Vector3(doorCenterX, 2.27, wallZ + 0.025),
+      scale: new THREE.Vector3(1.64, 0.34, 0.5),
+      color: 0xb8b0a0,
+    });
+    stoneBoxes.push({
+      pos: new THREE.Vector3(doorCenterX, 2.49, wallZ + 0.05),
+      scale: new THREE.Vector3(1.76, 0.1, 0.56),
+      color: 0x8e8677,
+    });
+
+    // Recessed (-0.18m from jamb front face) dark weathered oak plank door (#362B22) + 2 iron strap hinges (#1E2026)
+    timberPlanks.push({
+      pos: new THREE.Vector3(doorCenterX, 1.17, wallZ + 0.005),
+      scale: new THREE.Vector3(1.0, 2.1, 0.08),
+      color: 0x362b22,
+    });
+    for (const hingeY of [0.68, 1.66]) {
+      stoneBoxes.push({
+        pos: new THREE.Vector3(doorCenterX - 0.06, hingeY, wallZ + 0.055),
+        scale: new THREE.Vector3(0.85, 0.06, 0.03),
+        color: 0x1e2026,
+      });
+    }
+
+    // Sunlit dressed ashlar pier backdrop panel right beside doorway, directly behind the 1.75m mason + 2.0m rod
+    const backdropLeftX = doorCenterX + inward * 0.78; // -2.67 (flush with right jamb outer edge)
+    const backdropW = Math.abs(wallRightX - backdropLeftX); // 1.30m
+    const backdropCenterX = (backdropLeftX + wallRightX) * 0.5;
+    const ashlarTones = [0xffffff, 0xfbf7ef, 0xffffff, 0xf5efe4];
     for (let c = 0; c < 9; c++) {
       const cy = c * CATHEDRAL.COURSE_STEP + CATHEDRAL.ASHLAR_H * 0.5;
       const colA = ashlarTones[c % ashlarTones.length]!;
-      const colB = ashlarTones[(c + 2) % ashlarTones.length]!;
-
-      if (cy < 2.1) {
-        // Left stone jamb beside doorway (0.36m wide, flush against 1.0m opening)
+      if (cy < 2.54) {
         stoneBoxes.push({
-          pos: new THREE.Vector3(doorCenterX - inward * 0.68, cy, wallZ),
-          scale: new THREE.Vector3(0.36, CATHEDRAL.ASHLAR_H, 0.56),
+          pos: new THREE.Vector3(backdropCenterX, cy, wallZ),
+          scale: new THREE.Vector3(backdropW, CATHEDRAL.ASHLAR_H, 0.45),
           color: colA,
         });
-        // Right sunlit ashlar pier wall directly behind the 1.75m mason & 2.0m rod (1.40m wide)
-        stoneBoxes.push({
-          pos: new THREE.Vector3(doorCenterX + inward * 1.2, cy, wallZ),
-          scale: new THREE.Vector3(1.4, CATHEDRAL.ASHLAR_H, 0.56),
-          color: colB,
-        });
       } else {
-        // Upper ashlar lintel & spandrel courses spanning over doorway + backdrop wall
-        const spanW = Math.abs(wallRightX - (doorCenterX - inward * 0.8));
-        const midX = (wallRightX + (doorCenterX - inward * 0.8)) * 0.5;
+        const spanLeft = doorCenterX - inward * 0.82;
+        const spanW = Math.abs(wallRightX - spanLeft);
+        const midX = (wallRightX + spanLeft) * 0.5;
         stoneBoxes.push({
           pos: new THREE.Vector3(midX, cy, wallZ),
-          scale: new THREE.Vector3(spanW, CATHEDRAL.ASHLAR_H, 0.56),
+          scale: new THREE.Vector3(spanW, CATHEDRAL.ASHLAR_H, 0.48),
           color: colA,
         });
       }
     }
 
-    // Chamfered pointed Gothic doorway arch surround & 1.0m x 2.1m dark opening facing +Z
-    stoneBoxes.push({
-      pos: new THREE.Vector3(doorCenterX, 1.05, wallZ - 0.04),
-      scale: new THREE.Vector3(1.0, 2.1, 0.44),
-      color: 0x0b0e14,
-    });
-    // Left & right angled chamfered arch voussoirs forming pointed Gothic doorway head
-    stoneBoxes.push({
-      pos: new THREE.Vector3(doorCenterX - 0.28, 2.22, wallZ + 0.04),
-      scale: new THREE.Vector3(0.62, 0.16, 0.62),
-      rotZ: 0.48,
-      color: 0xc8c0b0,
-    });
-    stoneBoxes.push({
-      pos: new THREE.Vector3(doorCenterX + 0.28, 2.22, wallZ + 0.04),
-      scale: new THREE.Vector3(0.62, 0.16, 0.62),
-      rotZ: -0.48,
-      color: 0xc8c0b0,
-    });
-
-    // Articulated 1.75m mason silhouette standing directly in front of the sunlit #B8B0A0 ashlar backdrop
-    const figX = doorCenterX + inward * 1.15; // -2.30 (dead center on the lit ashlar panel)
-    const figZ = wallZ + 0.62;                // 22.82 (0.62m in front of sunlit wall)
+    // Articulated 1.75m mason silhouette standing directly in front of the sunlit #B8B0A0/#D6CEBE ashlar pier panel
+    const figX = backdropCenterX - inward * 0.16; // -2.18 (centered on lit ashlar panel, out of doorway shadow)
+    const figZ = wallZ + 0.56;                    // 22.76
     this.masonMesh.position.set(figX, 0, figZ);
     this.masonMesh.visible = true;
 
-    // 2.0m graduated surveyor's rod held by mason's left hand (+x side)
+    // 2.0m graduated surveyor's rod held by mason's extended arm (+x side)
     const rodX = figX + inward * 0.47;
     timberCyls.push({
       p1: new THREE.Vector3(rodX, 0, figZ + 0.04),
@@ -900,9 +971,9 @@ export class CathedralScene {
     this.staticBoxMesh = boxMesh;
     this.scene.add(boxMesh);
 
-    // Build merged InstancedMesh for rough weathered brown timber plank decks
+    // Build merged InstancedMesh for rough weathered brown timber plank decks & recessed oak door
     const plankGeo = new THREE.BoxGeometry(1, 1, 1);
-    const plankMat = createTimberMaterial();
+    const plankMat = createTimberMaterial(0.94);
     const plankMesh = new THREE.InstancedMesh(plankGeo, plankMat, timberPlanks.length);
     plankMesh.castShadow = !this.isMobile;
     plankMesh.receiveShadow = !this.isMobile;
@@ -919,9 +990,9 @@ export class CathedralScene {
     this.timberBoxMesh = plankMesh;
     this.scene.add(plankMesh);
 
-    // Build merged InstancedMesh for rough weathered brown timber poles, lashings, rod, & lantern
+    // Build merged InstancedMesh for rough weathered brown timber poles, couplers, rod, & iron lantern cage
     const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 7);
-    const cylMat = createTimberMaterial();
+    const cylMat = createTimberMaterial(0.95);
     const cylMesh = new THREE.InstancedMesh(cylGeo, cylMat, timberCyls.length);
     cylMesh.castShadow = !this.isMobile;
     cylMesh.receiveShadow = !this.isMobile;
