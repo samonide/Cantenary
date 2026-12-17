@@ -39,7 +39,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck and test engine
+      - name: Typecheck and tests (engine + server + web)
         run: |
           pnpm typecheck
           pnpm test
@@ -48,6 +48,15 @@ jobs:
         env:
           VITE_BASE_PATH: /Cantenary/
         run: pnpm build
+
+      - name: Setup Chrome for Milestone 0 render proof
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v1
+
+      - name: Render Milestone 0 proof frames and enforce budgets
+        env:
+          CHROMIUM_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: node scripts/render-proof.mjs
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
