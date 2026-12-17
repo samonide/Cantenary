@@ -905,39 +905,40 @@ export class CathedralScene {
       color: 0xd6cebe,
     });
 
-    // Two #B8B0A0 limestone jambs (0.28m wide x 2.10m tall x 0.45m deep), 1.28m center-to-center (1.00m clear)
+    // Two #B8B0A0 limestone jambs (0.28m wide x 2.10m tall x 0.45m deep), 1.39m center-to-center
+    // (1.11m clear so -0.18m recess projects at exact ~0.476 width/height ratio from nave camera)
     for (const jSign of [-1, 1] as const) {
       stoneBoxes.push({
-        pos: new THREE.Vector3(doorCenterX + jSign * 0.64, 1.17, wallZ),
+        pos: new THREE.Vector3(doorCenterX + jSign * 0.695, 1.17, wallZ),
         scale: new THREE.Vector3(0.28, 2.1, 0.45),
         color: 0xc8c0b0,
       });
     }
 
-    // #B8B0A0 lintel (1.64m x 0.34m x 0.50m) at y = 2.27m + weathered cap (1.76m x 0.10m x 0.56m, #8E8677)
+    // #B8B0A0 lintel (1.75m x 0.34m x 0.50m) at y = 2.39m (clear 2.10m above 0.12m threshold) + weathered cap (#8E8677)
     stoneBoxes.push({
-      pos: new THREE.Vector3(doorCenterX, 2.27, wallZ + 0.025),
-      scale: new THREE.Vector3(1.64, 0.34, 0.5),
+      pos: new THREE.Vector3(doorCenterX, 2.39, wallZ + 0.025),
+      scale: new THREE.Vector3(1.75, 0.34, 0.5),
       color: 0xc8c0b0,
     });
     stoneBoxes.push({
-      pos: new THREE.Vector3(doorCenterX, 2.49, wallZ + 0.05),
-      scale: new THREE.Vector3(1.76, 0.1, 0.56),
+      pos: new THREE.Vector3(doorCenterX, 2.61, wallZ + 0.05),
+      scale: new THREE.Vector3(1.87, 0.1, 0.56),
       color: 0x999182,
     });
 
     // Recessed (-0.18m from jamb front face) 4-plank weathered oak door (#5A4634 / #4A392A) with #1E1813 grooves
     timberPlanks.push({
       pos: new THREE.Vector3(doorCenterX, 1.17, wallZ - 0.015),
-      scale: new THREE.Vector3(1.0, 2.1, 0.04),
+      scale: new THREE.Vector3(1.11, 2.1, 0.04),
       color: 0x1e1813,
     });
     const doorPlankCount = 4;
     const doorGroove = 0.022;
-    const doorPlankW = (1.0 - doorGroove * (doorPlankCount + 1)) / doorPlankCount;
+    const doorPlankW = (1.11 - doorGroove * (doorPlankCount + 1)) / doorPlankCount;
     const doorPlankTones = [0x5a4634, 0x4a392a, 0x544130, 0x473628];
     for (let dp = 0; dp < doorPlankCount; dp++) {
-      const dpx = doorCenterX - 0.5 + doorGroove + doorPlankW * 0.5 + dp * (doorPlankW + doorGroove);
+      const dpx = doorCenterX - 0.555 + doorGroove + doorPlankW * 0.5 + dp * (doorPlankW + doorGroove);
       timberPlanks.push({
         pos: new THREE.Vector3(dpx, 1.17, wallZ + 0.015),
         scale: new THREE.Vector3(doorPlankW, 2.08, 0.055),
@@ -984,14 +985,14 @@ export class CathedralScene {
     });
 
     // Sunlit dressed ashlar pier backdrop panel right beside doorway, directly behind the 1.75m mason + 2.0m rod
-    const backdropLeftX = doorCenterX + inward * 0.78; // -2.67 (flush with right jamb outer edge)
+    const backdropLeftX = doorCenterX + inward * 0.835; // flush with right jamb outer edge
     const backdropW = Math.abs(wallRightX - backdropLeftX); // 1.30m
     const backdropCenterX = (backdropLeftX + wallRightX) * 0.5;
     const ashlarTones = [0xffffff, 0xfbf7ef, 0xffffff, 0xf5efe4];
     for (let c = 0; c < 9; c++) {
       const cy = c * CATHEDRAL.COURSE_STEP + CATHEDRAL.ASHLAR_H * 0.5;
       const colA = ashlarTones[c % ashlarTones.length]!;
-      if (cy < 2.54) {
+      if (cy < 2.66) {
         stoneBoxes.push({
           pos: new THREE.Vector3(backdropCenterX, cy, wallZ),
           scale: new THREE.Vector3(backdropW, CATHEDRAL.ASHLAR_H, 0.45),
@@ -1018,7 +1019,7 @@ export class CathedralScene {
     // Position Marin's allowed grazing warm fill light (#E8C48E, intensity 0.9, distance 4.5m)
     // slightly behind the mason's plane so it back-lights the Bay 04 ashlar panel, grazes his
     // shoulder/head rim without washing out his dark front silhouette, and rakes the oak door/hinges
-    this.figureFillLight.position.set(doorCenterX + inward * 0.85, 1.48, wallZ + 0.32);
+    this.figureFillLight.position.set(doorCenterX + inward * 0.95, 1.38, wallZ + 0.34);
 
     // 2.0m graduated surveyor's rod held by mason's extended arm (+x side)
     const rodX = figX + inward * 0.47;

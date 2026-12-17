@@ -336,7 +336,7 @@ export function createStaticStoneMaterial(isMobile: boolean): THREE.MeshStandard
           vec3 edgeD = vec3(0.5) - abs(vStaticLp);
           float mEdge = min(min(edgeD.x, edgeD.y), edgeD.z);
           float seam = (1.0 - smoothstep(0.008, 0.036, mEdge)) * 0.45;
-          diffuseColor.rgb *= (1.78 + grain);
+          diffuseColor.rgb *= (2.95 + grain);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.22, 0.19), seam);`,
         )
         .replace(
@@ -363,8 +363,8 @@ export function createStaticStoneMaterial(isMobile: boolean): THREE.MeshStandard
  */
 export function createMasonSilhouetteMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
-    color: 0x1b1e24,
-    roughness: 0.75,
+    color: 0x0e1116,
+    roughness: 0.85,
     metalness: 0.0,
   });
 
@@ -374,13 +374,13 @@ export function createMasonSilhouetteMaterial(): THREE.MeshStandardMaterial {
       `#include <emissivemap_fragment>
       vec3 viewDir = normalize(vViewPosition);
       float ndv = max(dot(normalize(normal), viewDir), 0.0);
-      float fresnel = pow(1.0 - ndv, 2.4);
-      float warmRim = smoothstep(0.10, 0.65, fresnel);
-      totalEmissiveRadiance += vec3(0.95, 0.72, 0.42) * (fresnel * 0.45 + warmRim * 0.78);`,
+      float fresnel = pow(1.0 - ndv, 3.2);
+      float warmRim = smoothstep(0.26, 0.72, fresnel);
+      totalEmissiveRadiance += vec3(0.95, 0.72, 0.42) * warmRim * 1.15;`,
     );
   };
 
-  material.customProgramCacheKey = () => "cantenary-mason-rim-v3";
+  material.customProgramCacheKey = () => "cantenary-mason-rim-v4";
   return material;
 }
 
