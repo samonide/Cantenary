@@ -3,7 +3,7 @@
     "name": "Cantenary",
     "version": 2,
     "startedAt": "2026-12-17T00:00:00Z",
-    "updatedAt": "2026-12-17T18:19:23.786Z",
+    "updatedAt": "2026-12-17T18:26:33.720Z",
     "pacingSeconds": 600,
     "targetTotal": 5000000
   },
@@ -20,14 +20,14 @@
   },
   "cursor": {
     "bay": 5,
-    "stepInBay": 3440
+    "stepInBay": 2740
   },
   "latest": {
     "stoneId": "S-048240",
     "bay": 5,
-    "pier": "South",
+    "pier": "North",
     "type": "Ashlar",
-    "placedAt": "2026-12-17T18:19:23.786Z"
+    "placedAt": "2026-12-17T18:26:33.720Z"
   },
   "committedStones": []
 }

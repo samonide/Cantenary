@@ -23,7 +23,8 @@ export function resolveApiBase(): string | null {
   const queryApi = params.get("api");
   if (queryApi) return queryApi.replace(/\/+$/, "");
 
-  const envApi = import.meta.env.VITE_API_BASE as string | undefined;
+  const envApi = (import.meta.env.VITE_API_BASE_URL ||
+    import.meta.env.VITE_API_BASE) as string | undefined;
   if (envApi) return envApi.replace(/\/+$/, "");
 
   return null;

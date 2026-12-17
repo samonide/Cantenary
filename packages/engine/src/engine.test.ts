@@ -152,6 +152,8 @@ describe("Gothic construction grammar", () => {
     const world = createSeededWorld();
     expect(world.count).toBe(48_240);
     expect(world.latest.bay).toBe(5);
+    expect(world.latest.pier).toBe("North");
+    expect(world.latest.type).toBe("Ashlar");
     expect(world.latest.stoneId).toBe("S-048240");
 
     const visible = materializeVisibleStones(world);

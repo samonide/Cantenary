@@ -25,7 +25,7 @@ export const CATHEDRAL = {
   ARCADE_RISE: 3.6,
   BUTTRESS_COURSES: 34,
   /** Total structural + core masonry stones represented per full gothic bay. */
-  STONES_PER_BAY: 11_200,
+  STONES_PER_BAY: 11_375,
 } as const;
 
 export interface PlannedStone {

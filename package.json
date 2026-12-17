@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "pnpm --filter @cantenary/web dev",
     "dev:server": "pnpm --filter @cantenary/server dev",
+    "build:server": "pnpm --filter @cantenary/server build",
     "build": "pnpm --filter @cantenary/engine build && pnpm --filter @cantenary/server build && pnpm --filter @cantenary/web build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @cantenary/engine test && pnpm --filter @cantenary/server test",

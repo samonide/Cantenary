@@ -20,6 +20,7 @@ Cantenary is a three-package `pnpm` workspace:
 pnpm install            # Install workspace dependencies
 pnpm dev                # Run Vite dev server (reads local world/state.json)
 pnpm dev:server         # Run HTTP/SSE API server on http://127.0.0.1:8787
+pnpm build:server       # Build @cantenary/server
 pnpm tick               # Advance world/state.json by 1 stone
 pnpm tick -- --count 5  # Advance by N stones
 pnpm seed               # Regenerate the 48,240-stone seeded world/state.json
@@ -27,6 +28,21 @@ pnpm typecheck          # Typecheck engine, server, and web app
 pnpm test               # Run Vitest suites (engine + server)
 pnpm build              # Build engine, server, and web bundle
 ```
+
+## Honest Horizon Math
+
+- Seeded world: `48,240` stones (4 completed lower bays + active Bay 05 Pier North scaffold).
+- Target total: `5,000,000` stones.
+- Production pacing: `1 stone / 600s` (`52,560 stones/year`) -> `(5,000,000 - 48,240) / 52,560 ≈ 94.2 years` -> `Est. 2120`.
+- If demo pacing is enabled, the HUD labels `Demo pacing: 1 stone / 12s` and derives the horizon directly from `targetTotal`.
+
+## Milestone 0 Rendered Proof
+
+Rendered via headless Chromium WebGL2 (`VITE_BASE_PATH=/Cantenary/ pnpm --filter @cantenary/web exec vite preview --host 127.0.0.1 --port 4173`):
+
+- Desktop hero (`1280×800`, `t = 4s`, stone mid-descent on hoist): `docs/screenshots/hero-1280x800-t4s.png`
+- Mobile (`375×812`, `t = 0s` and `t = 4s`): `docs/screenshots/mobile-375x812-t0s.png`, `docs/screenshots/mobile-375x812-t4s.png`
+- External pre-ship gate remaining: 5-person 5-second comprehension test (`>= 4/5`).
 
 ## Transport & Hosting
 
