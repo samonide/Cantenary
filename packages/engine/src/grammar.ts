@@ -263,8 +263,8 @@ export function buildBayPlan(bay: number): PlannedStone[] {
             "Voussoir",
             "arch",
             v3(px, ay, az),
-            v3(0.76, 0.56, 0.78),
-            v3(pt.angle, 0, 0),
+            v3(0.76, 0.56, 0.82),
+            v3(-pt.angle, 0, 0),
           );
         }
       }
@@ -288,7 +288,7 @@ export function buildBayPlan(bay: number): PlannedStone[] {
         "arch",
         v3(ax, ay, z),
         v3(0.92, 0.58, 0.68),
-        v3(0, 0, -pt.angle),
+        v3(0, 0, pt.angle),
       );
     }
   }
@@ -368,8 +368,8 @@ export function buildBayPlan(bay: number): PlannedStone[] {
       const sinY = Math.sin(diagYaw);
       const ay = CATHEDRAL.PIER_SPRING_Y + pt.v;
 
-      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ + pt.u * sinY), v3(1.02, 0.44, 0.42), v3(0, -diagYaw, -pt.angle));
-      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ - pt.u * sinY), v3(1.02, 0.44, 0.42), v3(0, diagYaw, -pt.angle));
+      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ + pt.u * sinY), v3(1.06, 0.44, 0.42), v3(0, -diagYaw, pt.angle));
+      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ - pt.u * sinY), v3(1.06, 0.44, 0.42), v3(0, diagYaw, pt.angle));
     }
   }
 

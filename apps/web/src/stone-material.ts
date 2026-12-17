@@ -7,11 +7,10 @@ export interface StoneMaterialHandle {
 
 /**
  * Per-face 2D world-space procedural limestone shader (§3.2):
- * - 2-octave 2D value noise on dominant face axes (cheaper than tri-planar, zero UV seams)
- * - 1 micro-pitting sample (scale 18.0); skips normal perturbation on mobile
- * - Vertical weathering toward #8E8677 near pier bases & undersides
- * - ±6% per-instance aJitter
- * - Distance-faded recessed mortar shading (#4A463E) to prevent subpixel shimmer
+ * - 2-octave 2D value noise + horizontal chisel tool marks + micro-pitting (scale 18.0)
+ * - Vertical rain/soot weathering toward #8E8677/#6E675A near pier bases & undersides
+ * - ±9% per-instance aJitter tonal variation + distance-faded #4A463E mortar recess & edge chip
+ * - Desktop normal perturbation from micro-pitting (skipped on mobile)
  * - Fresh-stone exponential cooling exp(-max(0, uNow - aPlacedAt) / 3.2)
  */
 export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialHandle {
@@ -21,8 +20,8 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
 
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.88,
-    metalness: 0.02,
+    roughness: 0.92,
+    metalness: 0.01,
   });
 
   material.onBeforeCompile = (shader) => {
@@ -106,34 +105,38 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
           "#include <color_fragment>",
           `#include <color_fragment>
           vec3 colBase = vec3(0.722, 0.690, 0.627);      // #B8B0A0 limestone base
-          vec3 colWeather = vec3(0.557, 0.525, 0.467);   // #8E8677 weathered shadow
+          vec3 colWeather = vec3(0.490, 0.458, 0.405);   // deeper weathered shadow / soot
           vec3 colFresh = vec3(0.839, 0.808, 0.745);     // #D6CEBE fresh-cut highlight
-          vec3 colMortar = vec3(0.290, 0.275, 0.243);    // #4A463E mortar seam
+          vec3 colMortar = vec3(0.240, 0.225, 0.198);    // recessed #4A463E mortar seam
 
-          // Per-face 2D world-space 2-octave value noise + micro-pitting (scale 18.0)
+          // Per-face 2D world-space 2-octave value noise + chisel tool-marks + micro-pitting (scale 18.0)
           vec2 fuv = faceWorldUV(vWorldPos, vWorldNorm);
-          float oct1 = valueNoise2D(fuv * 1.6);
-          float oct2 = valueNoise2D(fuv * 3.8);
+          float oct1 = valueNoise2D(fuv * 1.9);
+          float oct2 = valueNoise2D(fuv * 4.8);
+          float chisel = valueNoise2D(vec2(fuv.x * 2.4, fuv.y * 14.5));
           float microPit = valueNoise2D(fuv * 18.0);
-          float grain = ((oct1 * 0.65 + oct2 * 0.35) - 0.5) * 0.09 + (microPit - 0.5) * 0.055;
+          float grain = ((oct1 * 0.6 + oct2 * 0.4) - 0.5) * 0.22
+                      + (chisel - 0.5) * 0.11
+                      + (microPit - 0.5) * 0.13;
 
-          // Vertical weathering: damp lower pier courses & soot-darkened undersides
-          float baseDamp = 1.0 - smoothstep(0.0, 2.8, vCourseY);
-          float underside = smoothstep(-0.1, -0.7, vWorldNorm.y);
-          float streaks = valueNoise2D(vec2(fuv.x * 3.2, vWorldPos.y * 0.45));
-          float weatherAmt = clamp(baseDamp * 0.56 + underside * 0.46 + streaks * 0.2, 0.0, 0.84);
+          // Vertical weathering streaks, damp pier base, & soot-darkened undersides
+          float baseDamp = 1.0 - smoothstep(0.0, 2.9, vCourseY);
+          float underside = smoothstep(-0.08, -0.65, vWorldNorm.y);
+          float rainStreaks = smoothstep(0.32, 0.78, valueNoise2D(vec2(fuv.x * 4.2, vWorldPos.y * 0.55)));
+          float weatherAmt = clamp(baseDamp * 0.52 + underside * 0.48 + rainStreaks * 0.32, 0.0, 0.86);
 
           vec3 stoneCol = mix(colBase, colWeather, weatherAmt);
 
-          // Per-instance ±6% tonal variation
-          stoneCol *= (1.0 + (vJitter - 0.5) * 0.12 + grain);
+          // Per-instance ±9% tonal variation so adjacent dressed blocks read individually
+          stoneCol *= (1.0 + (vJitter - 0.5) * 0.18 + grain);
 
-          // Distance-faded recessed mortar rim along block edges (prevents subpixel shimmer at >25m)
+          // Distance-faded recessed mortar rim & chipped arris edge darkening
           float camDist = length(cameraPosition - vWorldPos);
-          float mortarFade = 1.0 - smoothstep(14.0, 34.0, camDist);
+          float mortarFade = 1.0 - smoothstep(14.0, 36.0, camDist);
           vec3 edgeDist = vec3(0.5) - abs(vLocalPos);
           float minEdge = min(min(edgeDist.x, edgeDist.y), edgeDist.z);
-          float mortarMask = (1.0 - smoothstep(0.015, 0.045, minEdge)) * mortarFade * 0.42;
+          float chip = (microPit - 0.5) * 0.025;
+          float mortarMask = (1.0 - smoothstep(0.014, 0.068 + chip, minEdge)) * mortarFade * 0.66;
           stoneCol = mix(stoneCol, colMortar, mortarMask);
 
           // Fresh-stone exponential cooling exp(-max(0, uNow - aPlacedAt) / 3.2)
@@ -148,9 +151,9 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
           #ifndef CANTENARY_MOBILE
             vec2 puv = faceWorldUV(vWorldPos, vWorldNorm) * 18.0;
             float p0 = valueNoise2D(puv);
-            float px = valueNoise2D(puv + vec2(0.15, 0.0)) - p0;
-            float py = valueNoise2D(puv + vec2(0.0, 0.15)) - p0;
-            normal = normalize(normal + vec3(px, py, 0.0) * 0.08);
+            float px = valueNoise2D(puv + vec2(0.18, 0.0)) - p0;
+            float py = valueNoise2D(puv + vec2(0.0, 0.18)) - p0;
+            normal = normalize(normal + vec3(px, py, 0.0) * 0.22);
           #endif`,
         )
         .replace(
@@ -162,7 +165,7 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
   };
 
   material.customProgramCacheKey = () =>
-    isMobile ? "cantenary-stone-v1.1-mobile" : "cantenary-stone-v1.1-desktop";
+    isMobile ? "cantenary-stone-v1.2-mobile" : "cantenary-stone-v1.2-desktop";
 
   return {
     material,
@@ -170,6 +173,96 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
       uniforms.uNow.value = serverSeconds;
     },
   };
+}
+
+/**
+ * Rough weathered medieval timber material with procedural wood grain darkening so
+ * larch/oak poles & plank catwalks stay matte brown (#6B5340/#8A6A4F) under warm light
+ * instead of turning saturated orange.
+ */
+export function createTimberMaterial(): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.96,
+    metalness: 0.0,
+  });
+
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        varying vec3 vTimberWp;`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        vec4 twp = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          twp = instanceMatrix * twp;
+        #endif
+        vTimberWp = (modelMatrix * twp).xyz;`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        varying vec3 vTimberWp;
+        float tHash(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.5);
+          return fract(p.x * p.y);
+        }
+        float tNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x),
+            mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float grain = tNoise(vec2(vTimberWp.x * 16.0 + vTimberWp.z * 16.0, vTimberWp.y * 2.4));
+        float knots = tNoise(vec2(vTimberWp.x * 4.5, vTimberWp.y * 4.5 + vTimberWp.z * 4.5));
+        float shade = 0.78 + grain * 0.28 + (knots - 0.5) * 0.14;
+        diffuseColor.rgb *= shade;`,
+      );
+  };
+
+  material.customProgramCacheKey = () => "cantenary-timber-v1";
+  return material;
+}
+
+/**
+ * Dark-inked (#1B1E24) mason silhouette material with a warm #E8C48E Fresnel rim
+ * catching the sunlit side so the 1.75m human figure reads crisply against lit limestone.
+ */
+export function createMasonSilhouetteMaterial(): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x1b1e24,
+    roughness: 0.9,
+    metalness: 0.0,
+  });
+
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      `#include <emissivemap_fragment>
+      vec3 viewDir = normalize(vViewPosition);
+      float fresnel = pow(1.0 - clamp(dot(normalize(normal), viewDir), 0.0, 1.0), 2.2);
+      float rightSide = smoothstep(-0.15, 0.65, normalize(normal).x);
+      totalEmissiveRadiance += vec3(0.910, 0.769, 0.557) * fresnel * (0.35 + 0.65 * rightSide) * 0.95;`,
+    );
+  };
+
+  material.customProgramCacheKey = () => "cantenary-mason-rim-v1";
+  return material;
 }
 
 /**
