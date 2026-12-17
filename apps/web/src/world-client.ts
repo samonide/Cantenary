@@ -64,6 +64,45 @@ export interface WorldClientHandle {
   getFallbackSvgUrl: () => string | null;
 }
 
+/**
+ * Replays every missed committedStone with tick > lastCount in order so multi-commit
+ * gaps during disconnects or polling intervals never drop stones.
+ */
+export function replayMissedCommittedStones(
+  world: WorldState,
+  lastCount: number,
+  serverNowIso: string,
+  serverNowMs: number,
+  onStoneCommit: (payload: ApiStatePayload, stone: Stone | undefined, serverNowMs: number) => void,
+): number {
+  const missed = world.committedStones.filter((s) => s.tick > lastCount);
+  let cursorCount = lastCount;
+  for (const stone of missed) {
+    cursorCount = stone.tick;
+    onStoneCommit(
+      {
+        count: stone.tick,
+        targetTotal: world.meta.targetTotal,
+        pacingSeconds: world.meta.pacingSeconds,
+        startedAt: world.meta.startedAt,
+        serverNow: serverNowIso,
+        ...(world.meta.demoPacing ? { demoPacing: true } : {}),
+        latest: {
+          stoneId: stone.id,
+          bay: stone.bay,
+          pier: stone.pier,
+          type: stone.type,
+          placedAt: stone.placedAt,
+        },
+        latestStone: stone,
+      },
+      stone,
+      serverNowMs,
+    );
+  }
+  return Math.max(cursorCount, world.count);
+}
+
 export function startWorldClient(options: WorldClientOptions): WorldClientHandle {
   const apiBase = resolveApiBase();
   const primaryWorldUrl = resolveWorldUrl();
@@ -71,6 +110,7 @@ export function startWorldClient(options: WorldClientOptions): WorldClientHandle
 
   let stopped = false;
   let lastCount = -1;
+  let lastEventId: number | null = null;
   let clockOffsetMs = 0;
   let backoffIdx = 0;
   let pollTimer: number | null = null;
@@ -111,9 +151,19 @@ export function startWorldClient(options: WorldClientOptions): WorldClientHandle
       backoffIdx = 0;
       emitStatus("live");
       const serverNowMs = syncClock();
-      if (world.count !== lastCount) {
+      if (lastCount === -1) {
         lastCount = world.count;
+        lastEventId = world.count;
         options.onWorld(world, serverNowMs);
+      } else if (world.count > lastCount) {
+        lastCount = replayMissedCommittedStones(
+          world,
+          lastCount,
+          new Date(serverNowMs).toISOString(),
+          serverNowMs,
+          options.onStoneCommit,
+        );
+        lastEventId = lastCount;
       }
       schedulePoll(15_000, pollStaticWorld);
     } catch {
@@ -124,6 +174,7 @@ export function startWorldClient(options: WorldClientOptions): WorldClientHandle
           validateWorld(fallback);
           if (!stopped) {
             lastCount = fallback.count;
+            lastEventId = fallback.count;
             options.onWorld(fallback, syncClock());
           }
         } catch {
@@ -151,6 +202,7 @@ export function startWorldClient(options: WorldClientOptions): WorldClientHandle
           backoffIdx = 0;
           emitStatus("live");
           lastCount = world.count;
+          lastEventId = world.count;
           options.onWorld(world, syncClock(state.serverNow));
         } else {
           const state = await fetchJson<ApiStatePayload>(`${base}/api/state`);
@@ -158,8 +210,22 @@ export function startWorldClient(options: WorldClientOptions): WorldClientHandle
           backoffIdx = 0;
           emitStatus("live");
           const nowMs = syncClock(state.serverNow);
-          if (state.count > lastCount) {
+          if (state.count > lastCount + 1) {
+            // Multiple commits missed while disconnected: fetch full ledger and append all missed stones
+            const world = await fetchJson<WorldState>(`${base}/api/world`);
+            validateWorld(world);
+            if (stopped) return;
+            lastCount = replayMissedCommittedStones(
+              world,
+              lastCount,
+              state.serverNow,
+              nowMs,
+              options.onStoneCommit,
+            );
+            lastEventId = lastCount;
+          } else if (state.count === lastCount + 1) {
             lastCount = state.count;
+            lastEventId = state.count;
             options.onStoneCommit(state, state.latestStone, nowMs);
           }
         }
@@ -175,7 +241,9 @@ export function startWorldClient(options: WorldClientOptions): WorldClientHandle
 
     const connectSse = (api: string) => {
       if (stopped || eventSource) return;
-      const es = new EventSource(`${api}/api/stream`);
+      // Preserve lastEventId across reconnects so server replays all missed stone events
+      const resumeQuery = lastEventId !== null ? `?lastEventId=${lastEventId}` : "";
+      const es = new EventSource(`${api}/api/stream${resumeQuery}`);
       eventSource = es;
 
       es.addEventListener("open", () => {
@@ -188,7 +256,30 @@ export function startWorldClient(options: WorldClientOptions): WorldClientHandle
           const payload = JSON.parse(ev.data) as ApiStatePayload;
           const nowMs = syncClock(payload.serverNow);
           emitStatus("live");
-          if (payload.count > lastCount) {
+          const evId = ev.lastEventId ? Number.parseInt(ev.lastEventId, 10) : payload.count;
+          if (Number.isInteger(evId)) {
+            lastEventId = Math.max(lastEventId ?? 0, evId);
+          }
+          if (payload.count > lastCount + 1) {
+            // Gap detected inside stream: catch up via /api/world
+            void (async () => {
+              try {
+                const world = await fetchJson<WorldState>(`${api}/api/world`);
+                validateWorld(world);
+                if (stopped) return;
+                lastCount = replayMissedCommittedStones(
+                  world,
+                  lastCount,
+                  payload.serverNow,
+                  nowMs,
+                  options.onStoneCommit,
+                );
+                lastEventId = lastCount;
+              } catch {
+                // Will catch up on next poll
+              }
+            })();
+          } else if (payload.count === lastCount + 1) {
             lastCount = payload.count;
             options.onStoneCommit(payload, payload.latestStone, nowMs);
           }

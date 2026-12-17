@@ -82,4 +82,37 @@ describe("Cantenary HTTP & SSE API (§4.2)", () => {
     expect(buffer).toContain("id: 48242");
     expect(buffer).toContain("event: stone");
   });
+
+  it("resumes missed commits on GET /api/stream?lastEventId= and returns full committedStones on /api/world", async () => {
+    const base = await startTestServer();
+    handle!.commitTick("2026-12-18T00:10:00Z");
+    handle!.commitTick("2026-12-18T00:20:00Z");
+    handle!.commitTick("2026-12-18T00:30:00Z");
+
+    const controller = new AbortController();
+    const res = await fetch(`${base}/api/stream?lastEventId=48240`, {
+      signal: controller.signal,
+    });
+    expect(res.status).toBe(200);
+
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (!buffer.includes("S-048243")) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+    }
+    controller.abort();
+
+    expect(buffer).toContain("id: 48241");
+    expect(buffer).toContain("id: 48242");
+    expect(buffer).toContain("id: 48243");
+
+    const worldRes = await fetch(`${base}/api/world`);
+    expect(worldRes.status).toBe(200);
+    const world = (await worldRes.json()) as { count: number; committedStones: Array<{ tick: number }> };
+    expect(world.count).toBe(48_243);
+    expect(world.committedStones.map((s) => s.tick)).toEqual([48_241, 48_242, 48_243]);
+  });
 });

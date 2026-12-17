@@ -93,9 +93,10 @@ export class CathedralScene {
   private readonly sunLight: THREE.DirectionalLight;
   private readonly rimLight: THREE.DirectionalLight;
   private readonly lanternLight: THREE.PointLight;
-  private readonly lanternHousing: THREE.Mesh;
   private readonly floorMesh: THREE.Mesh;
   private readonly hoistRope: THREE.Mesh;
+  private readonly masonHead: THREE.Mesh;
+  private readonly lancetBack: THREE.Mesh;
 
   // 8-bay completed InstancedMesh chunks + 1 active construction buffer (§3.2)
   private completedChunks: THREE.InstancedMesh[] = [];
@@ -106,10 +107,10 @@ export class CathedralScene {
   private activePlacedAtAttr: THREE.InstancedBufferAttribute | null = null;
   private activeCourseYAttr: THREE.InstancedBufferAttribute | null = null;
 
-  private mortarCoreMesh: THREE.InstancedMesh | null = null;
-  private scaffoldPoleMesh: THREE.InstancedMesh | null = null;
-  private scaffoldPlankMesh: THREE.InstancedMesh | null = null;
-  private scaleCueGroup = new THREE.Group();
+  // Merged static instanced props keeping total visible draw calls <= 9 (budget <=12 mobile, <=25 desktop)
+  private staticBoxMesh: THREE.InstancedMesh | null = null;
+  private staticCylMesh: THREE.InstancedMesh | null = null;
+
   private dustMesh: THREE.InstancedMesh;
   private dustParticles: DustParticle[] = [];
   private dustCursor = 0;
@@ -129,16 +130,17 @@ export class CathedralScene {
   private localElapsedS = 0;
 
   // Critically damped spring camera state
-  private camPos = new THREE.Vector3(0, 1.65, 16);
+  private camPos = new THREE.Vector3(0, 1.65, 36.3);
   private camVel = new THREE.Vector3();
-  private camTargetPos = new THREE.Vector3(0, 1.65, 21.3);
-  private lookAtPos = new THREE.Vector3(0, 3.6, 28.8);
+  private camTargetPos = new THREE.Vector3(0, 1.65, 36.3);
+  private lookAtPos = new THREE.Vector3(-1.2, 4.4, 22.3);
   private lookAtVel = new THREE.Vector3();
-  private lookAtTarget = new THREE.Vector3(0, 3.6, 28.8);
+  private lookAtTarget = new THREE.Vector3(-1.2, 4.4, 22.3);
   private cameraInitialized = false;
   private lastActiveBay = -1;
 
   private readonly tmpObj = new THREE.Object3D();
+  private readonly tmpColor = new THREE.Color();
   private readonly motionQuery: MediaQueryList;
   private readonly handleMotionChange: (e: MediaQueryListEvent) => void;
   private readonly handleResize: () => void;
@@ -193,12 +195,9 @@ export class CathedralScene {
     const aspect = Math.max(this.container.clientWidth, 1) / Math.max(this.container.clientHeight, 1);
     this.camera = new THREE.PerspectiveCamera(this.computeVerticalFov(aspect), aspect, 0.15, 180);
 
-    // Physical lighting (§3.1) + cool twilight nave bounce so stone masses & central aisle read cleanly
-    const hemi = new THREE.HemisphereLight(0x526582, 0x35312b, 1.0);
+    // Exact spec lighting pins (§3.1) — no extra AmbientLight
+    const hemi = new THREE.HemisphereLight(0x4a5b78, 0x2a2722, 0.85);
     this.scene.add(hemi);
-
-    const twilightBounce = new THREE.AmbientLight(0x526582, 0.72);
-    this.scene.add(twilightBounce);
 
     this.sunLight = new THREE.DirectionalLight(0xe8c48e, 3.2);
     this.sunLight.castShadow = !this.isMobile;
@@ -225,12 +224,6 @@ export class CathedralScene {
     this.lanternLight.castShadow = false;
     this.scene.add(this.lanternLight);
 
-    this.lanternHousing = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.1, 0.24, 6),
-      new THREE.MeshBasicMaterial({ color: 0xe89b48 }),
-    );
-    this.scene.add(this.lanternHousing);
-
     // Visible taut hoist rope above active stone (§2 & §6)
     this.hoistRope = new THREE.Mesh(
       new THREE.CylinderGeometry(0.036, 0.036, 1, 6),
@@ -243,10 +236,10 @@ export class CathedralScene {
     this.hoistRope.visible = false;
     this.scene.add(this.hoistRope);
 
-    // Dressed stone flagstone nave floor
+    // Dressed stone flagstone nave floor (warm limestone-slate bounce)
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x3b3731,
-      roughness: 0.92,
+      color: 0x4e4941,
+      roughness: 0.9,
       metalness: 0.02,
     });
     this.floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(160, 260), floorMat);
@@ -254,10 +247,30 @@ export class CathedralScene {
     this.floorMesh.receiveShadow = !this.isMobile;
     this.scene.add(this.floorMesh);
 
-    this.stoneHandle = createProceduralStoneMaterial(this.isMobile);
-    this.scene.add(this.scaleCueGroup);
+    // Mason head (1 draw call; body/rod/doorway/end-wall merged into staticBox/Cyl InstancedMeshes)
+    this.masonHead = new THREE.Mesh(
+      new THREE.SphereGeometry(0.13, 10, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0x1b1e24,
+        emissive: 0x261d14,
+        roughness: 0.85,
+      }),
+    );
+    this.masonHead.castShadow = !this.isMobile;
+    this.masonHead.visible = false;
+    this.scene.add(this.masonHead);
 
-    // Mortar dust instanced billboard pool (24–36 motes per seat)
+    // Far-end Choir lancet twilight sky backing (1 draw call)
+    this.lancetBack = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.8, 10.5),
+      new THREE.MeshBasicMaterial({ color: 0x263347 }),
+    );
+    this.lancetBack.position.set(0, 9.2, -1.05);
+    this.scene.add(this.lancetBack);
+
+    this.stoneHandle = createProceduralStoneMaterial(this.isMobile);
+
+    // Mortar dust instanced billboard pool (hidden when inactive so 0 idle draw calls)
     const dustGeo = new THREE.PlaneGeometry(0.42, 0.42);
     const dustMat = new THREE.MeshBasicMaterial({
       map: createSoftDustTexture(),
@@ -269,6 +282,7 @@ export class CathedralScene {
     });
     this.dustMesh = new THREE.InstancedMesh(dustGeo, dustMat, DUST_POOL_SIZE);
     this.dustMesh.frustumCulled = false;
+    this.dustMesh.visible = false;
     for (let i = 0; i < DUST_POOL_SIZE; i++) {
       this.dustParticles.push({
         active: false,
@@ -304,7 +318,6 @@ export class CathedralScene {
       if (this.isHidden) {
         this.stopLoop();
       } else {
-        // Snap to committed state on return (§4.2)
         this.snapAllArrivals();
         this.lastFrameMs = performance.now();
         this.renderOnce();
@@ -346,6 +359,15 @@ export class CathedralScene {
     this.world = nextWorld;
     this.visibleStones = materializeVisibleStones(nextWorld);
 
+    if (isInitialLoad) {
+      // Sync time base on first world load so a slow initial fetch (>2s) still holds
+      // the latest stone at +1.80m for a full 2.0s before hoist descent begins.
+      const nowMs = performance.now();
+      this.startPerfMs = nowMs;
+      this.lastFrameMs = nowMs;
+      this.localElapsedS = 0;
+    }
+
     this.rebuildAllGeometry(nextWorld, isInitialLoad);
     this.markShadowDirty();
 
@@ -368,7 +390,6 @@ export class CathedralScene {
   public seekProofTime(targetSeconds: number): void {
     this.proofLocked = true;
     this.stopLoop();
-    // Anchor initial replay arrivals at exact t = 2.0s regardless of async fetch latency
     for (const a of this.arrivals) {
       a.startLocalS = 2.0;
     }
@@ -424,7 +445,6 @@ export class CathedralScene {
   }
 
   private rebuildAllGeometry(world: WorldState, isInitialLoad: boolean): void {
-    // Clear existing completed chunks
     for (const chunk of this.completedChunks) {
       this.scene.remove(chunk);
       chunk.geometry.dispose();
@@ -505,8 +525,8 @@ export class CathedralScene {
       const isNewest = i === activeBayStones.length - 1;
 
       if (isInitialLoad && isNewest && !this.reducedMotion) {
-        // Guaranteed first placement (§2): replay newest stone arrival starting at t = 2.0s
-        this.queueArrival(i, s, this.localElapsedS + 2.0);
+        // Guaranteed first placement (§2): hold +1.80m for 2.0s after world load, then lower
+        this.queueArrival(i, s, 2.0);
       } else {
         this.activePlacedAtAttr.setX(i, -1000);
         this.writeMatrix(this.activeMesh, i, s, 0);
@@ -529,9 +549,8 @@ export class CathedralScene {
       ? this.getServerNowSeconds()
       : serverPlaced;
 
-    // Hold stone at +1.80m on the hoist rope until startLocalS
     this.writeMatrix(this.activeMesh, instanceIndex, stone, ARRIVAL_DROP_M);
-    this.activePlacedAtAttr.setX(instanceIndex, 1e12); // stays fresh until contact
+    this.activePlacedAtAttr.setX(instanceIndex, 1e12);
     this.activePlacedAtAttr.needsUpdate = true;
     this.activeMesh.instanceMatrix.needsUpdate = true;
 
@@ -574,11 +593,18 @@ export class CathedralScene {
     const newest = site.newestStone;
     const activeSide = newest.position[0] < 0 ? -1 : 1;
 
-    // 18° low-angle sunbeam shining diagonally from South/front onto North piers & vaulted nave
+    // True 18° elevation vector from target to sun (§3.1)
+    const sunTarget = new THREE.Vector3(activeSide * 2, 4.5, activeZ - 10);
+    this.sunLight.target.position.copy(sunTarget);
     const elevRad = THREE.MathUtils.degToRad(18);
-    const sunDist = 42;
-    this.sunLight.position.set(-activeSide * 22, Math.sin(elevRad) * sunDist, activeZ + 12);
-    this.sunLight.target.position.set(activeSide * 2, 4.5, activeZ - 10);
+    const sunDist = 44;
+    const horizDist = Math.cos(elevRad) * sunDist;
+    const azimRad = THREE.MathUtils.degToRad(activeSide < 0 ? 35 : 145);
+    this.sunLight.position.set(
+      sunTarget.x + Math.cos(azimRad) * horizDist,
+      sunTarget.y + Math.sin(elevRad) * sunDist,
+      sunTarget.z + Math.sin(azimRad) * horizDist,
+    );
     this.sunLight.target.updateMatrixWorld();
 
     // Warm rim light catching the 1.75m figure & timber scaffolding edges
@@ -587,23 +613,19 @@ export class CathedralScene {
     this.rimLight.target.updateMatrixWorld();
 
     // Mason's lantern anchored at active scaffold platform (facing the nave interior)
-    this.lanternLight.position.set(
+    const lanternPos = new THREE.Vector3(
       site.lanternPosition[0],
       site.lanternPosition[1],
       activeZ + 0.55,
     );
-    this.lanternHousing.position.copy(this.lanternLight.position);
+    this.lanternLight.position.copy(lanternPos);
     this.floorMesh.position.z = activeZ - 14;
 
     if (site.activeBay !== this.lastActiveBay || isInitialLoad) {
-      this.rebuildMortarCores();
-      this.rebuildScaffolding(activeZ, activeSide);
-      this.rebuildScaleCues(Math.max(1, site.activeBay - 1), activeSide);
+      this.rebuildMergedStaticProps(activeZ, Math.max(1, site.activeBay - 1), activeSide, lanternPos);
     }
 
-    // Height-driven camera preset (§2): stand on the nave floor at activeZ + standoff
-    // looking through the active Bay 05 scaffold & descending stone INTO the 4 completed
-    // vaulted bays (Bays 4 -> 3 -> 2 -> 1), filling the entire frame with gothic architecture.
+    // Height-driven camera preset (§2)
     const preset = getCameraPreset(newest.position[1], this.isMobile);
     const camZ = activeZ + preset.standoff;
     const focusX = newest.position[0] * (this.isMobile ? 0.42 : 0.28);
@@ -617,7 +639,6 @@ export class CathedralScene {
         this.camPos.copy(this.camTargetPos);
         this.lookAtPos.copy(this.lookAtTarget);
       } else {
-        // 0.0s-2.0s opening frame: slightly further back framing full nave perspective + all 4 scale cues
         this.camPos.set(-activeSide * 0.95, preset.eyeY, camZ + 2.4);
         this.lookAtPos.set(focusX * 0.75, Math.max(4.1, preset.targetY + 0.1), activeZ - 5.5);
       }
@@ -633,15 +654,35 @@ export class CathedralScene {
     this.lastActiveBay = site.activeBay;
   }
 
-  /** Single InstancedMesh for recessed #4A463E mortar cores inside all piers. */
-  private rebuildMortarCores(): void {
-    if (this.mortarCoreMesh) {
-      this.scene.remove(this.mortarCoreMesh);
-      this.mortarCoreMesh.geometry.dispose();
-      (this.mortarCoreMesh.material as THREE.Material).dispose();
-      this.mortarCoreMesh = null;
+  /**
+   * Merges all static box props (mortar cores, timber catwalks, 2.1m doorway, choir wall/mullions,
+   * mason shoulders, rod ticks) into 1 InstancedMesh and all static cylinder props (scaffold poles,
+   * centering truss, mason cloak, 2.0m rod, lantern housing) into 1 InstancedMesh so visible draw
+   * calls stay at 9 (well under <=12 mobile and <=25 desktop budgets).
+   */
+  private rebuildMergedStaticProps(
+    activeZ: number,
+    completedBay: number,
+    activeSide: number,
+    lanternPos: THREE.Vector3,
+  ): void {
+    if (this.staticBoxMesh) {
+      this.scene.remove(this.staticBoxMesh);
+      this.staticBoxMesh.geometry.dispose();
+      (this.staticBoxMesh.material as THREE.Material).dispose();
+      this.staticBoxMesh = null;
+    }
+    if (this.staticCylMesh) {
+      this.scene.remove(this.staticCylMesh);
+      this.staticCylMesh.geometry.dispose();
+      (this.staticCylMesh.material as THREE.Material).dispose();
+      this.staticCylMesh = null;
     }
 
+    const boxes: Array<{ pos: THREE.Vector3; scale: THREE.Vector3; color: number }> = [];
+    const cyls: Array<{ p1: THREE.Vector3; p2: THREE.Vector3; r: number; color: number }> = [];
+
+    // 1. Recessed #4A463E mortar cores inside piers
     const pierMaxY = new Map<string, { x: number; z: number; maxY: number }>();
     for (const s of this.visibleStones) {
       if (s.kind !== "pier" && s.kind !== "plinth") continue;
@@ -658,47 +699,17 @@ export class CathedralScene {
         });
       }
     }
-
-    const entries = Array.from(pierMaxY.values());
-    if (entries.length === 0) return;
-
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x4a463e, roughness: 0.96, metalness: 0 });
-    const mesh = new THREE.InstancedMesh(geo, mat, entries.length);
-    entries.forEach((info, i) => {
+    for (const info of pierMaxY.values()) {
       const h = Math.max(0.2, info.maxY - 0.12);
-      this.tmpObj.position.set(info.x, h * 0.5, info.z);
-      this.tmpObj.rotation.set(0, 0, 0);
-      this.tmpObj.scale.set(0.96, h, 0.96);
-      this.tmpObj.updateMatrix();
-      mesh.setMatrixAt(i, this.tmpObj.matrix);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    this.mortarCoreMesh = mesh;
-    this.scene.add(mesh);
-  }
-
-  /**
-   * Instanced timber centering & scaffolding (#8A6A4F lightened larch/oak so edges
-   * read against #141820 mist) keeping draw calls to 2 (1 poles, 1 planks).
-   */
-  private rebuildScaffolding(activeZ: number, activeSide: number): void {
-    if (this.scaffoldPoleMesh) {
-      this.scene.remove(this.scaffoldPoleMesh);
-      this.scaffoldPoleMesh.geometry.dispose();
-      (this.scaffoldPoleMesh.material as THREE.Material).dispose();
-      this.scaffoldPoleMesh = null;
-    }
-    if (this.scaffoldPlankMesh) {
-      this.scene.remove(this.scaffoldPlankMesh);
-      this.scaffoldPlankMesh.geometry.dispose();
-      (this.scaffoldPlankMesh.material as THREE.Material).dispose();
-      this.scaffoldPlankMesh = null;
+      boxes.push({
+        pos: new THREE.Vector3(info.x, h * 0.5, info.z),
+        scale: new THREE.Vector3(0.96, h, 0.96),
+        color: 0x4a463e,
+      });
     }
 
-    const poles: Array<{ p1: THREE.Vector3; p2: THREE.Vector3; r: number }> = [];
-    const planks: Array<{ pos: THREE.Vector3; scale: THREE.Vector3 }> = [];
-
+    // 2. Timber scaffolding & centering truss (#8A6A4F)
+    const timberColor = 0x8a6a4f;
     const scaffoldH = CATHEDRAL.PIER_SPRING_Y + 2.8;
     const zOffs = [-1.1, 1.1];
 
@@ -707,192 +718,126 @@ export class CathedralScene {
       const outerX = side * (CATHEDRAL.NAVE_HALF_WIDTH - 0.15);
 
       for (const dz of zOffs) {
-        poles.push({ p1: new THREE.Vector3(innerX, 0, activeZ + dz), p2: new THREE.Vector3(innerX, scaffoldH, activeZ + dz), r: 1 });
-        poles.push({ p1: new THREE.Vector3(outerX, 0, activeZ + dz), p2: new THREE.Vector3(outerX, scaffoldH, activeZ + dz), r: 1 });
+        cyls.push({ p1: new THREE.Vector3(innerX, 0, activeZ + dz), p2: new THREE.Vector3(innerX, scaffoldH, activeZ + dz), r: 0.06, color: timberColor });
+        cyls.push({ p1: new THREE.Vector3(outerX, 0, activeZ + dz), p2: new THREE.Vector3(outerX, scaffoldH, activeZ + dz), r: 0.06, color: timberColor });
       }
 
       for (let levelY = 2.8; levelY <= scaffoldH - 0.5; levelY += 2.8) {
-        poles.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[0]!), p2: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), r: 0.85 });
-        poles.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[0]!), p2: new THREE.Vector3(outerX, levelY, activeZ + zOffs[0]!), r: 0.85 });
-        poles.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), p2: new THREE.Vector3(outerX, levelY, activeZ + zOffs[1]!), r: 0.85 });
-        poles.push({ p1: new THREE.Vector3(innerX, levelY - 2.8, activeZ + zOffs[0]!), p2: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), r: 0.72 });
+        cyls.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[0]!), p2: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), r: 0.05, color: timberColor });
+        cyls.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[0]!), p2: new THREE.Vector3(outerX, levelY, activeZ + zOffs[0]!), r: 0.05, color: timberColor });
+        cyls.push({ p1: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), p2: new THREE.Vector3(outerX, levelY, activeZ + zOffs[1]!), r: 0.05, color: timberColor });
+        cyls.push({ p1: new THREE.Vector3(innerX, levelY - 2.8, activeZ + zOffs[0]!), p2: new THREE.Vector3(innerX, levelY, activeZ + zOffs[1]!), r: 0.044, color: timberColor });
 
-        // Leave an open hoist well at mid-level (5.6m) on the active pier side so the
-        // descending stone and taut hoist rope remain completely unobstructed
+        // Open hoist well at 5.6m on active side
         const isHoistWell = side === activeSide && Math.abs(levelY - 5.6) < 0.2;
         if (!isHoistWell) {
-          planks.push({
+          boxes.push({
             pos: new THREE.Vector3((innerX + outerX) * 0.5, levelY + 0.06, activeZ),
             scale: new THREE.Vector3(Math.abs(outerX - innerX) + 0.1, 0.06, 2.5),
+            color: timberColor,
           });
         }
       }
 
-      // Hoist beam projecting over the active pier course
-      poles.push({
+      cyls.push({
         p1: new THREE.Vector3(innerX, scaffoldH - 0.2, activeZ),
         p2: new THREE.Vector3(side * (CATHEDRAL.NAVE_HALF_WIDTH + 0.6), scaffoldH - 0.2, activeZ),
-        r: 1.15,
+        r: 0.068,
+        color: timberColor,
       });
     }
 
-    // Centering truss framing the transverse arch springline
+    // Centering truss framing transverse arch springline
     const springY = CATHEDRAL.PIER_SPRING_Y;
     const span = CATHEDRAL.NAVE_HALF_WIDTH - 0.65;
     const apex = new THREE.Vector3(0, springY + CATHEDRAL.TRANSVERSE_RISE - 0.55, activeZ);
-    poles.push({ p1: new THREE.Vector3(-span, springY, activeZ), p2: new THREE.Vector3(span, springY, activeZ), r: 1.1 });
-    poles.push({ p1: new THREE.Vector3(0, springY, activeZ), p2: apex, r: 1.0 });
-    poles.push({ p1: new THREE.Vector3(-span, springY, activeZ), p2: new THREE.Vector3(-span * 0.55, springY + 3.2, activeZ), r: 0.9 });
-    poles.push({ p1: new THREE.Vector3(span, springY, activeZ), p2: new THREE.Vector3(span * 0.55, springY + 3.2, activeZ), r: 0.9 });
-    poles.push({ p1: new THREE.Vector3(-span * 0.55, springY + 3.2, activeZ), p2: apex, r: 0.9 });
-    poles.push({ p1: new THREE.Vector3(span * 0.55, springY + 3.2, activeZ), p2: apex, r: 0.9 });
+    cyls.push({ p1: new THREE.Vector3(-span, springY, activeZ), p2: new THREE.Vector3(span, springY, activeZ), r: 0.066, color: timberColor });
+    cyls.push({ p1: new THREE.Vector3(0, springY, activeZ), p2: apex, r: 0.06, color: timberColor });
+    cyls.push({ p1: new THREE.Vector3(-span, springY, activeZ), p2: new THREE.Vector3(-span * 0.55, springY + 3.2, activeZ), r: 0.054, color: timberColor });
+    cyls.push({ p1: new THREE.Vector3(span, springY, activeZ), p2: new THREE.Vector3(span * 0.55, springY + 3.2, activeZ), r: 0.054, color: timberColor });
+    cyls.push({ p1: new THREE.Vector3(-span * 0.55, springY + 3.2, activeZ), p2: apex, r: 0.054, color: timberColor });
+    cyls.push({ p1: new THREE.Vector3(span * 0.55, springY + 3.2, activeZ), p2: apex, r: 0.054, color: timberColor });
 
-    const timberMat = new THREE.MeshStandardMaterial({
-      color: 0x8a6a4f, // #8A6A4F lightened larch/oak (§2)
-      roughness: 0.88,
-      metalness: 0.0,
+    // Lantern housing cylinder
+    cyls.push({
+      p1: new THREE.Vector3(lanternPos.x, lanternPos.y - 0.12, lanternPos.z),
+      p2: new THREE.Vector3(lanternPos.x, lanternPos.y + 0.12, lanternPos.z),
+      r: 0.09,
+      color: 0xe89b48,
     });
 
-    const poleGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 7);
-    const poleMesh = new THREE.InstancedMesh(poleGeo, timberMat, poles.length);
-    poleMesh.castShadow = !this.isMobile;
-    poleMesh.receiveShadow = !this.isMobile;
-    const up = new THREE.Vector3(0, 1, 0);
-    poles.forEach((seg, i) => {
-      const dir = new THREE.Vector3().subVectors(seg.p2, seg.p1);
-      const len = dir.length();
-      this.tmpObj.position.copy(seg.p1).addScaledVector(dir, 0.5);
-      this.tmpObj.scale.set(seg.r, len, seg.r);
-      this.tmpObj.quaternion.setFromUnitVectors(up, dir.normalize());
-      this.tmpObj.updateMatrix();
-      poleMesh.setMatrixAt(i, this.tmpObj.matrix);
-    });
-    poleMesh.instanceMatrix.needsUpdate = true;
-    this.scaffoldPoleMesh = poleMesh;
-    this.scene.add(poleMesh);
-
-    const plankGeo = new THREE.BoxGeometry(1, 1, 1);
-    const plankMesh = new THREE.InstancedMesh(plankGeo, timberMat.clone(), planks.length);
-    plankMesh.castShadow = !this.isMobile;
-    plankMesh.receiveShadow = !this.isMobile;
-    planks.forEach((pl, i) => {
-      this.tmpObj.position.copy(pl.pos);
-      this.tmpObj.rotation.set(0, 0, 0);
-      this.tmpObj.scale.copy(pl.scale);
-      this.tmpObj.updateMatrix();
-      plankMesh.setMatrixAt(i, this.tmpObj.matrix);
-    });
-    plankMesh.instanceMatrix.needsUpdate = true;
-    this.scaffoldPlankMesh = plankMesh;
-    this.scene.add(plankMesh);
-  }
-
-  /**
-   * Mandatory scale cues (§2):
-   * 1. 1.75m dark-inked mason silhouette (#1B1E24) + 2.0m graduated surveyor's rod
-   *    positioned directly in front of the lit #B8B0A0 ashlar pier.
-   * 2. 2.1m x 1.0m architectural lancet/chamfered doorway beside the main pier.
-   */
-  private rebuildScaleCues(completedBay: number, activeSide: number): void {
-    while (this.scaleCueGroup.children.length > 0) {
-      const child = this.scaleCueGroup.children.pop()!;
-      if (child instanceof THREE.Mesh) {
-        child.geometry.dispose();
-        (child.material as THREE.Material).dispose();
-      }
-    }
-
+    // 3. Scale cues: 1.75m mason silhouette + 2.0m graduated rod + 2.1m x 1.0m doorway
     const pierZ = bayCenterZ(completedBay);
     const pierX = activeSide * CATHEDRAL.NAVE_HALF_WIDTH;
     const inward = -activeSide;
-
-    // 1. 1.75m dark-inked mason silhouette (#1B1E24) with warm #E8C48E rim + 2.0m graduated rod
-    // positioned in front of the sunlit Bay 04 North Pier so it reads cleanly on both 1280x800 and 375x812
     const figX = pierX + inward * 1.45;
     const figZ = pierZ + 2.15;
-    const inkMat = new THREE.MeshStandardMaterial({
-      color: 0x1b1e24,
-      emissive: 0x261d14, // subtle warm rim bounce so silhouette reads against lit limestone
-      roughness: 0.85,
-      metalness: 0.05,
-    });
-    const rodMat = new THREE.MeshStandardMaterial({
-      color: 0x2a2722,
-      roughness: 0.8,
-    });
-    const rodTickMat = new THREE.MeshStandardMaterial({
-      color: 0xede8de,
-      emissive: 0x5c5244,
-      roughness: 0.6,
-    });
 
-    // Articulated human silhouette (1.75m total height)
-    const cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.27, 1.38, 10), inkMat);
-    cloak.position.set(figX, 0.69, figZ);
-    cloak.castShadow = !this.isMobile;
-    this.scaleCueGroup.add(cloak);
-
-    const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.16, 0.24), inkMat);
-    shoulders.position.set(figX, 1.38, figZ);
-    this.scaleCueGroup.add(shoulders);
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), inkMat);
-    head.position.set(figX, 1.62, figZ); // top at 1.75m
-    head.castShadow = !this.isMobile;
-    this.scaleCueGroup.add(head);
+    cyls.push({ p1: new THREE.Vector3(figX, 0, figZ), p2: new THREE.Vector3(figX, 1.38, figZ), r: 0.22, color: 0x1b1e24 });
+    boxes.push({ pos: new THREE.Vector3(figX, 1.38, figZ), scale: new THREE.Vector3(0.48, 0.16, 0.24), color: 0x1b1e24 });
+    this.masonHead.position.set(figX, 1.62, figZ);
+    this.masonHead.visible = true;
 
     const rodX = figX + inward * 0.45;
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 2.0, 6), rodMat);
-    rod.position.set(rodX, 1.0, figZ);
-    this.scaleCueGroup.add(rod);
-
+    cyls.push({ p1: new THREE.Vector3(rodX, 0, figZ), p2: new THREE.Vector3(rodX, 2.0, figZ), r: 0.026, color: 0x2a2722 });
     for (const h of [0.5, 1.0, 1.5, 1.95]) {
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.11, 6), rodTickMat);
-      band.position.set(rodX, h, figZ);
-      this.scaleCueGroup.add(band);
+      boxes.push({ pos: new THREE.Vector3(rodX, h, figZ), scale: new THREE.Vector3(0.07, 0.11, 0.07), color: 0xede8de });
     }
 
-    // 2. 2.1m x 1.0m chamfered architectural doorway beside the Bay 04 pier
     const doorX = pierX + inward * 1.1;
     const doorZ = pierZ + 3.45;
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0xb8b0a0, roughness: 0.86 });
-    const voidMat = new THREE.MeshBasicMaterial({ color: 0x0b0e14 });
+    boxes.push({ pos: new THREE.Vector3(doorX, 1.075, doorZ - 0.64), scale: new THREE.Vector3(0.42, 2.15, 0.28), color: 0xb8b0a0 });
+    boxes.push({ pos: new THREE.Vector3(doorX, 1.075, doorZ + 0.64), scale: new THREE.Vector3(0.42, 2.15, 0.28), color: 0xb8b0a0 });
+    boxes.push({ pos: new THREE.Vector3(doorX, 2.28, doorZ), scale: new THREE.Vector3(0.48, 0.36, 1.56), color: 0xb8b0a0 });
+    boxes.push({ pos: new THREE.Vector3(doorX, 1.05, doorZ), scale: new THREE.Vector3(0.36, 2.1, 1.0), color: 0x0b0e14 });
 
-    const jambLeft = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.15, 0.28), frameMat);
-    jambLeft.position.set(doorX, 1.075, doorZ - 0.64);
-    this.scaleCueGroup.add(jambLeft);
-
-    const jambRight = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.15, 0.28), frameMat);
-    jambRight.position.set(doorX, 1.075, doorZ + 0.64);
-    this.scaleCueGroup.add(jambRight);
-
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.36, 1.56), frameMat);
-    lintel.position.set(doorX, 2.28, doorZ);
-    this.scaleCueGroup.add(lintel);
-
-    const opening = new THREE.Mesh(new THREE.BoxGeometry(0.36, 2.1, 1.0), voidMat);
-    opening.position.set(doorX, 1.05, doorZ);
-    this.scaleCueGroup.add(opening);
-
-    // 3. Far-end Choir / West Wall closing Bay 1 (z = -0.8m) with three lancet mullions
-    // so the central nave ends in real limestone masonry & dusk twilight glass instead of black void
-    const endWallMat = new THREE.MeshStandardMaterial({ color: 0x8e8677, roughness: 0.92 });
-    const lancetGlowMat = new THREE.MeshBasicMaterial({ color: 0x263347 });
+    // 4. Far-end Choir / West Wall closing Bay 1 (z = -0.8m)
     const endZ = -0.8;
-
-    const lowerWall = new THREE.Mesh(new THREE.BoxGeometry(9.6, 4.2, 0.6), endWallMat);
-    lowerWall.position.set(0, 2.1, endZ);
-    this.scaleCueGroup.add(lowerWall);
-
-    const lancetBack = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 10.5), lancetGlowMat);
-    lancetBack.position.set(0, 9.2, endZ - 0.25);
-    this.scaleCueGroup.add(lancetBack);
-
+    boxes.push({ pos: new THREE.Vector3(0, 2.1, endZ), scale: new THREE.Vector3(9.6, 4.2, 0.6), color: 0x9b9384 });
     for (const mx of [-3.2, -1.1, 1.1, 3.2]) {
-      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.55, 11.2, 0.55), endWallMat);
-      mullion.position.set(mx, 9.4, endZ);
-      this.scaleCueGroup.add(mullion);
+      boxes.push({ pos: new THREE.Vector3(mx, 9.4, endZ), scale: new THREE.Vector3(0.55, 11.2, 0.55), color: 0x9b9384 });
     }
+
+    // Build merged InstancedMesh for all static boxes
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.02 });
+    const boxMesh = new THREE.InstancedMesh(boxGeo, boxMat, boxes.length);
+    boxMesh.castShadow = !this.isMobile;
+    boxMesh.receiveShadow = !this.isMobile;
+    boxes.forEach((b, i) => {
+      this.tmpObj.position.copy(b.pos);
+      this.tmpObj.rotation.set(0, 0, 0);
+      this.tmpObj.scale.copy(b.scale);
+      this.tmpObj.updateMatrix();
+      boxMesh.setMatrixAt(i, this.tmpObj.matrix);
+      boxMesh.setColorAt(i, this.tmpColor.setHex(b.color));
+    });
+    boxMesh.instanceMatrix.needsUpdate = true;
+    if (boxMesh.instanceColor) boxMesh.instanceColor.needsUpdate = true;
+    this.staticBoxMesh = boxMesh;
+    this.scene.add(boxMesh);
+
+    // Build merged InstancedMesh for all static cylinders
+    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 7);
+    const cylMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0.02 });
+    const cylMesh = new THREE.InstancedMesh(cylGeo, cylMat, cyls.length);
+    cylMesh.castShadow = !this.isMobile;
+    cylMesh.receiveShadow = !this.isMobile;
+    const up = new THREE.Vector3(0, 1, 0);
+    cyls.forEach((c, i) => {
+      const dir = new THREE.Vector3().subVectors(c.p2, c.p1);
+      const len = dir.length();
+      this.tmpObj.position.copy(c.p1).addScaledVector(dir, 0.5);
+      this.tmpObj.scale.set(c.r, len, c.r);
+      this.tmpObj.quaternion.setFromUnitVectors(up, dir.normalize());
+      this.tmpObj.updateMatrix();
+      cylMesh.setMatrixAt(i, this.tmpObj.matrix);
+      cylMesh.setColorAt(i, this.tmpColor.setHex(c.color));
+    });
+    cylMesh.instanceMatrix.needsUpdate = true;
+    if (cylMesh.instanceColor) cylMesh.instanceColor.needsUpdate = true;
+    this.staticCylMesh = cylMesh;
+    this.scene.add(cylMesh);
   }
 
   private spawnMortarDust(stone: Stone, nowLocalS: number): void {
@@ -900,12 +845,13 @@ export class CathedralScene {
     const count = 28;
     const [sx, sy, sz] = stone.position;
     const baseY = sy - stone.size[1] * 0.48;
+    this.dustMesh.visible = true;
 
     for (let i = 0; i < count; i++) {
       const p = this.dustParticles[this.dustCursor]!;
       this.dustCursor = (this.dustCursor + 1) % DUST_POOL_SIZE;
       const angle = (i / count) * Math.PI * 2 + (i % 3) * 0.2;
-      const speed = 0.25 + (i % 5) * 0.04; // ~0.35m/s outward/downward drift
+      const speed = 0.25 + (i % 5) * 0.04;
       p.active = true;
       p.startLocalS = nowLocalS;
       p.origin.set(
@@ -926,6 +872,7 @@ export class CathedralScene {
     }
     this.arrivals = [];
     this.hoistRope.visible = false;
+    this.dustMesh.visible = false;
     this.activeMesh.instanceMatrix.needsUpdate = true;
     this.activePlacedAtAttr.needsUpdate = true;
 
@@ -945,7 +892,6 @@ export class CathedralScene {
     }
   }
 
-  /** Returns true if any motion/cooling/camera spring still needs continuous frames. */
   private stepAnimations(dt: number): boolean {
     const nowLocalS = this.localElapsedS;
     const serverNowS = this.getServerNowSeconds();
@@ -971,30 +917,25 @@ export class CathedralScene {
 
         let yOffset = 0;
         if (t < ARRIVAL_LOWER_S) {
-          // 3.00s ease-in-out lower on hoist rope
           const p = easeInOutCubic(t / ARRIVAL_LOWER_S);
           yOffset = ARRIVAL_DROP_M - (ARRIVAL_DROP_M - ARRIVAL_HOVER_Y) * p;
           latestRopeStone = { stone: a.stone, yOffset };
         } else if (t < ARRIVAL_LOWER_S + ARRIVAL_PAUSE_S) {
-          // 0.12s pause at +0.05m
           yOffset = ARRIVAL_HOVER_Y;
           latestRopeStone = { stone: a.stone, yOffset };
         } else if (t < ARRIVAL_CONTACT_S) {
-          // 0.09s gravity drop 0.04m -> bed contact
           const gt = (t - ARRIVAL_LOWER_S - ARRIVAL_PAUSE_S) / ARRIVAL_GRAVITY_S;
           yOffset = ARRIVAL_HOVER_Y * (1 - gt * gt);
         } else if (t < ARRIVAL_TOTAL_S) {
           if (!a.dustTriggered) {
             a.dustTriggered = true;
             this.spawnMortarDust(a.stone, nowLocalS);
-            // Fresh-stone cooling starts at max(serverPlacedAt, localContact) (§6)
             const contactStart = Math.max(a.serverPlacedAtS, serverNowS);
             this.activePlacedAtAttr.setX(a.instanceIndex, contactStart);
             this.lastContactServerS = contactStart;
             placedDirty = true;
             this.markShadowDirty();
           }
-          // Critically damped micro-seat with exact terminal rest clamp at +0.25s
           const st = (t - ARRIVAL_CONTACT_S) / ARRIVAL_SEAT_S;
           yOffset = 0.012 * (1 - st) * Math.exp(-6 * st);
         } else {
@@ -1027,6 +968,7 @@ export class CathedralScene {
 
     // 2. Mortar dust motes (2.50s dissolve)
     let dustDirty = false;
+    let anyDustActive = false;
     for (let i = 0; i < DUST_POOL_SIZE; i++) {
       const p = this.dustParticles[i]!;
       if (!p.active) continue;
@@ -1039,6 +981,7 @@ export class CathedralScene {
         dustDirty = true;
         continue;
       }
+      anyDustActive = true;
       activeMotion = true;
       const norm = age / DUST_DURATION_S;
       const fade = 1 - norm;
@@ -1054,11 +997,10 @@ export class CathedralScene {
       this.dustMesh.setMatrixAt(i, this.tmpObj.matrix);
       dustDirty = true;
     }
+    this.dustMesh.visible = anyDustActive;
     if (dustDirty) this.dustMesh.instanceMatrix.needsUpdate = true;
 
-    // 3. Critically damped spring camera drift (~6.0s settle)
-    // Per §2: hold camera steady during 0.0s-5.21s hoist descent so stone motion is unmistakable,
-    // then glide smoothly onto the active construction edge from t = 5.21s onward.
+    // 3. Critically damped spring camera drift (§2: holds steady 0-5.21s, settles 5.21s-10s)
     if (this.cameraInitialized && !this.reducedMotion && nowLocalS >= 5.21) {
       const omega = 0.85;
       const clampedDt = Math.min(dt, 0.05);
@@ -1089,7 +1031,7 @@ export class CathedralScene {
       }
     }
 
-    // 4. Cooling curve active while exp(-t / 3.2) >= 0.01 (t <= ~14.8s)
+    // 4. Cooling curve active while exp(-t / 3.2) >= 0.01
     const cool = Math.exp(-Math.max(0, serverNowS - this.lastContactServerS) / 3.2);
     if (cool >= 0.01) {
       activeMotion = true;
@@ -1102,6 +1044,8 @@ export class CathedralScene {
     if (this.isHidden) return;
     this.stoneHandle.setNow(this.getServerNowSeconds());
     this.renderer.render(this.scene, this.camera);
+    // Expose render budget telemetry for scripts/render-proof.mjs assertions
+    document.documentElement.dataset.renderStats = JSON.stringify(this.getRenderStats());
   }
 
   private ensureLoopRunning(): void {
@@ -1109,7 +1053,7 @@ export class CathedralScene {
     this.lastFrameMs = performance.now();
 
     const tick = (nowMs: number) => {
-      if (this.isHidden) {
+      if (this.proofLocked || this.isHidden) {
         this.rafId = null;
         return;
       }
@@ -1118,9 +1062,8 @@ export class CathedralScene {
       this.localElapsedS = (nowMs - this.startPerfMs) / 1000;
 
       const keepRunning = this.stepAnimations(dt);
-      this.renderer.render(this.scene, this.camera);
+      this.renderOnce();
 
-      // Render-on-demand when idle (§3.3)
       if (keepRunning) {
         this.rafId = window.requestAnimationFrame(tick);
       } else {

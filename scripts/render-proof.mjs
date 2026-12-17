@@ -36,10 +36,35 @@ async function waitForServer(targetUrl, timeoutMs = 10_000) {
   throw new Error(`Timed out waiting for ${targetUrl}`);
 }
 
+function readRenderStats(size, proofTime) {
+  const html = execFileSync(
+    chromiumBin,
+    [
+      "--headless=new",
+      "--no-sandbox",
+      "--use-gl=angle",
+      "--use-angle=swiftshader",
+      "--enable-webgl",
+      "--ignore-gpu-blocklist",
+      `--window-size=${size}`,
+      "--virtual-time-budget=2500",
+      "--dump-dom",
+      `${baseUrl}&proofTime=${proofTime}`,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+  );
+  const match = html.match(/data-render-stats="([^"]+)"/);
+  if (!match) {
+    throw new Error(`Missing data-render-stats for ${size} at proofTime=${proofTime}`);
+  }
+  const decoded = match[1].replaceAll("&quot;", '"');
+  return JSON.parse(decoded);
+}
+
 const shots = [
-  { file: "desktop-1280x800-t4s.png", size: "1280,800", proofTime: "4" },
-  { file: "mobile-375x812-t0s.png", size: "375,812", proofTime: "0" },
-  { file: "mobile-375x812-t4s.png", size: "375,812", proofTime: "4" },
+  { file: "desktop-1280x800-t4s.png", size: "1280,800", proofTime: "4", maxCalls: 25, maxTris: 250_000 },
+  { file: "mobile-375x812-t0s.png", size: "375,812", proofTime: "0", maxCalls: 12, maxTris: 80_000 },
+  { file: "mobile-375x812-t4s.png", size: "375,812", proofTime: "4", maxCalls: 12, maxTris: 80_000 },
 ];
 
 try {
@@ -62,10 +87,19 @@ try {
       ],
       { stdio: "pipe" },
     );
-    console.log(`Rendered ${outPath}`);
+    const stats = readRenderStats(shot.size, shot.proofTime);
+    console.log(
+      `Rendered ${shot.file} (drawCalls=${stats.drawCalls}/${shot.maxCalls}, triangles=${stats.triangles}/${shot.maxTris})`,
+    );
+    if (stats.drawCalls > shot.maxCalls) {
+      throw new Error(`${shot.file} drawCalls ${stats.drawCalls} exceeds budget ${shot.maxCalls}`);
+    }
+    if (stats.triangles > shot.maxTris) {
+      throw new Error(`${shot.file} triangles ${stats.triangles} exceeds budget ${shot.maxTris}`);
+    }
   }
 
-  // Assert mobile t=0s and t=4s frames differ materially (hoist descent + camera drift)
+  // Assert mobile t=0s and t=4s frames differ materially (hoist descent)
   const m0 = readFileSync(resolve(outDir, "mobile-375x812-t0s.png"));
   const m4 = readFileSync(resolve(outDir, "mobile-375x812-t4s.png"));
   if (m0.equals(m4)) {

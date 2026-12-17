@@ -115,8 +115,9 @@ export function createCantenaryServer(options: CantenaryServerOptions): Cantenar
       });
 
       const lastIdHeader = req.headers["last-event-id"];
-      const lastEventId =
-        typeof lastIdHeader === "string" ? Number.parseInt(lastIdHeader, 10) : Number.NaN;
+      const lastIdQuery = url.searchParams.get("lastEventId");
+      const rawLastId = typeof lastIdHeader === "string" ? lastIdHeader : lastIdQuery;
+      const lastEventId = rawLastId ? Number.parseInt(rawLastId, 10) : Number.NaN;
 
       if (Number.isInteger(lastEventId) && lastEventId < world.count) {
         // Replay missed committed stones since Last-Event-ID

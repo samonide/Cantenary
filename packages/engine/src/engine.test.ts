@@ -161,11 +161,22 @@ describe("Gothic construction grammar", () => {
     expect(visible.length * 12).toBeLessThan(80_000);
     expect(visible[visible.length - 1]!.bay).toBe(5);
 
-    // Bay boundary transition at STONES_PER_BAY * 5
-    const bay5Last = planStoneAtTick(CATHEDRAL.STONES_PER_BAY * 5);
-    const bay6First = planStoneAtTick(CATHEDRAL.STONES_PER_BAY * 5 + 1);
-    expect(bay5Last.bay).toBe(5);
-    expect(bay6First.bay).toBe(6);
+    // Bay boundary transition at exact STONES_PER_BAY multiples:
+    // cursor.bay must match latest.bay and planStoneAtTick(count).bay
+    const bay5EndSeed = createSeededWorld({ initialCount: CATHEDRAL.STONES_PER_BAY * 5 - 1 });
+    const atBoundary = tickWorld(bay5EndSeed, "2026-12-18T00:10:00Z");
+    expect(atBoundary.count).toBe(CATHEDRAL.STONES_PER_BAY * 5);
+    expect(atBoundary.cursor.bay).toBe(5);
+    expect(atBoundary.latest.bay).toBe(5);
+    expect(planStoneAtTick(atBoundary.count).bay).toBe(5);
+    expect(atBoundary.cursor.stepInBay).toBe(CATHEDRAL.STONES_PER_BAY - 1);
+
+    const nextBayFirst = tickWorld(atBoundary, "2026-12-18T00:20:00Z");
+    expect(nextBayFirst.count).toBe(CATHEDRAL.STONES_PER_BAY * 5 + 1);
+    expect(nextBayFirst.cursor.bay).toBe(6);
+    expect(nextBayFirst.latest.bay).toBe(6);
+    expect(planStoneAtTick(nextBayFirst.count).bay).toBe(6);
+    expect(nextBayFirst.cursor.stepInBay).toBe(0);
   });
 });
 
