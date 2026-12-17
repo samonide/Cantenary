@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Cantenary — A Slow Cathedral</title>
+    <meta
+      name="description"
+      content="A gothic cathedral that builds itself stone by stone, and will not be finished in your lifetime."
+    />
+    <meta name="theme-color" content="#0B0E14" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500&family=IBM+Plex+Mono:wght@500&family=Instrument+Sans:wght@400&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <main id="stage" aria-label="Cantenary gothic cathedral under continuous construction">
+      <div id="canvas-mount"></div>
+      <div id="fallback-mount" hidden></div>
+
+      <div class="hud-scrim hud-scrim-tl" aria-hidden="true"></div>
+      <div class="hud-scrim hud-scrim-bl" aria-hidden="true"></div>
+      <div class="hud-scrim hud-scrim-br" aria-hidden="true"></div>
+
+      <header class="anchor anchor-tl">
+        <h1 class="wordmark">CANTENARY</h1>
+        <p class="subtitle">A slow cathedral, built one stone at a time.</p>
+      </header>
+
+      <div class="anchor-bottom-group">
+        <section class="anchor anchor-bl" aria-live="polite">
+          <div id="hud-latest" class="mono-primary">Loading stone ledger...</div>
+          <div id="hud-pacing" class="mono-secondary">1 stone / 5 min</div>
+        </section>
+
+        <section class="anchor anchor-br" aria-live="polite">
+          <div class="status-line mono-primary">
+            <span id="hud-dot" class="status-dot" data-state="reconnecting" aria-hidden="true"></span>
+            <span id="hud-total">0 stones</span>
+            <span class="sep" aria-hidden="true">·</span>
+            <span id="hud-horizon">Est. 2194</span>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

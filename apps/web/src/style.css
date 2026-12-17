@@ -1,0 +1,228 @@
+:root {
+  --sky-zenith: #0b0e14;
+  --sky-horizon: #141820;
+  --ivory: #ede8de;
+  --limestone: #b8b0a0;
+  --live: #7cc49a;
+  --reconnecting: #e89b48;
+  --inset: 28px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--sky-zenith);
+  color: var(--ivory);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#stage {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--sky-zenith) 0%, var(--sky-horizon) 100%);
+}
+
+#canvas-mount,
+#fallback-mount {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#canvas-mount canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Edge-only radial vignettes keeping corner typography >= 7:1 even over fresh #D6CEBE stone */
+.hud-scrim {
+  position: absolute;
+  width: 360px;
+  height: 200px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.hud-scrim-tl {
+  top: 0;
+  left: 0;
+  background: radial-gradient(
+    ellipse 180px 140px at 0% 0%,
+    rgba(11, 14, 20, 0.55) 0%,
+    transparent 100%
+  );
+}
+
+.hud-scrim-bl {
+  bottom: 0;
+  left: 0;
+  background: radial-gradient(
+    ellipse 220px 140px at 0% 100%,
+    rgba(11, 14, 20, 0.55) 0%,
+    transparent 100%
+  );
+}
+
+.hud-scrim-br {
+  bottom: 0;
+  right: 0;
+  background: radial-gradient(
+    ellipse 220px 140px at 100% 100%,
+    rgba(11, 14, 20, 0.55) 0%,
+    transparent 100%
+  );
+}
+
+.anchor {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  user-select: none;
+}
+
+.anchor-tl {
+  top: calc(var(--inset) + env(safe-area-inset-top, 0px));
+  left: calc(var(--inset) + env(safe-area-inset-left, 0px));
+}
+
+.wordmark {
+  margin: 0;
+  font-family: "Cinzel", Georgia, serif;
+  font-weight: 500;
+  font-size: 22px;
+  line-height: 1.15;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ivory);
+}
+
+.subtitle {
+  margin: 4px 0 0;
+  font-family: "Instrument Sans", system-ui, sans-serif;
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--limestone);
+}
+
+.anchor-bottom-group {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.anchor-bl {
+  bottom: calc(var(--inset) + env(safe-area-inset-bottom, 0px));
+  left: calc(var(--inset) + env(safe-area-inset-left, 0px));
+}
+
+.anchor-br {
+  bottom: calc(var(--inset) + env(safe-area-inset-bottom, 0px));
+  right: calc(var(--inset) + env(safe-area-inset-right, 0px));
+}
+
+.mono-primary {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  color: var(--ivory);
+}
+
+.mono-secondary {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  font-weight: 500;
+  font-size: 11px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  color: var(--limestone);
+  margin-top: 2px;
+}
+
+.status-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sep {
+  color: var(--limestone);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--live);
+  flex-shrink: 0;
+  animation: pulse-live 3.2s ease-in-out infinite;
+}
+
+.status-dot[data-state="reconnecting"] {
+  background: var(--reconnecting);
+  animation: none;
+}
+
+@keyframes pulse-live {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.48;
+  }
+}
+
+/* Mobile portrait: stack bottom-left and bottom-right vertically so readouts never collide */
+@media (max-width: 479px) {
+  :root {
+    --inset: 16px;
+  }
+
+  .wordmark {
+    font-size: 18px;
+  }
+
+  .anchor-bottom-group {
+    top: auto;
+    right: auto;
+    bottom: calc(var(--inset) + env(safe-area-inset-bottom, 0px));
+    left: calc(var(--inset) + env(safe-area-inset-left, 0px));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .anchor-bl,
+  .anchor-br {
+    position: static;
+  }
+
+  .hud-scrim-br {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-dot {
+    animation: none;
+  }
+}

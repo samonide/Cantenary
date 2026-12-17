@@ -1,0 +1,61 @@
+name: Cathedral Tick
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      count:
+        description: "Number of stones to place"
+        required: false
+        default: "1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cantenary-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Advance world state
+        env:
+          TICK_COUNT: ${{ inputs.count || '1' }}
+        run: pnpm tick -- --count "${TICK_COUNT}"
+
+      - name: Commit and push world/state.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- world/state.json; then
+            echo "No changes to world/state.json"
+            exit 0
+          fi
+          TICK=$(node -e "const fs=require('fs'); console.log(JSON.parse(fs.readFileSync('world/state.json','utf8')).tick)")
+          git add world/state.json
+          git commit -m "chore(world): place stone #${TICK}"
+          git pull --rebase origin main
+          git push origin main
