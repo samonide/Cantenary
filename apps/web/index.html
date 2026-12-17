@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Cantenary — A Slow Cathedral</title>
+    <meta
+      name="description"
+      content="A gothic cathedral that builds itself stone by stone, and will not be finished in your lifetime."
+    />
+    <meta name="theme-color" content="#0B0E14" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230B0E14'/%3E%3Cpath d='M9 26V15Q9 8 16 5Q23 8 23 15V26' fill='none' stroke='%23EDE8DE' stroke-width='2.4'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <main id="stage">
+      <p id="sr-summary" class="sr-only">
+        Cantenary: a shared gothic limestone nave built stone by stone. Currently at 48,240 of
+        5,000,000 stones.
+      </p>
+
+      <div id="canvas-mount" aria-hidden="true"></div>
+      <div id="fallback-mount" hidden></div>
+
+      <div class="edge-scrim edge-scrim-top" aria-hidden="true"></div>
+      <div class="edge-scrim edge-scrim-bottom" aria-hidden="true"></div>
+
+      <header class="anchor anchor-tl">
+        <h1 class="wordmark">CANTENARY</h1>
+        <p class="subtitle">A slow cathedral, built one stone at a time.</p>
+      </header>
+
+      <div class="anchor-bottom-group">
+        <section class="anchor anchor-bl">
+          <div id="hud-latest" class="mono-primary">
+            Latest stone · Bay 05 · Pier North · Ashlar #48,240
+          </div>
+          <div id="hud-pacing" class="mono-secondary">1 stone / 600s</div>
+        </section>
+
+        <section class="anchor anchor-br">
+          <div class="status-line mono-primary">
+            <span id="hud-status" class="status-badge" role="status" aria-live="polite">
+              <span id="hud-dot" class="status-dot" data-state="reconnecting" aria-hidden="true"></span>
+              <span id="hud-status-text">Reconnecting</span>
+            </span>
+            <span class="sep" aria-hidden="true">·</span>
+            <span id="hud-total-horizon">48,240 / 5,000,000 stones · Est. 2120</span>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
