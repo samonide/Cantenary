@@ -38,9 +38,9 @@ pnpm build              # Build engine, server, and web bundle
 
 ## Milestone 0 Rendered Proof
 
-Rendered via headless Chromium WebGL2 (`VITE_BASE_PATH=/Cantenary/ pnpm --filter @cantenary/web exec vite preview --host 127.0.0.1 --port 4173`):
+Reproduce all three WebGL2 frames via headless Chromium (`pnpm build && node scripts/render-proof.mjs`):
 
-- Desktop hero (`1280×800`, `t = 4s`, stone mid-descent on hoist): `docs/screenshots/hero-1280x800-t4s.png`
+- Desktop hero (`1280×800`, `t = 4s`, stone mid-descent on hoist): `docs/screenshots/desktop-1280x800-t4s.png`
 - Mobile (`375×812`, `t = 0s` and `t = 4s`): `docs/screenshots/mobile-375x812-t0s.png`, `docs/screenshots/mobile-375x812-t4s.png`
 - External pre-ship gate remaining: 5-person 5-second comprehension test (`>= 4/5`).
 

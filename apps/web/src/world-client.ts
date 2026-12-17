@@ -115,7 +115,7 @@ export function startWorldClient(options: WorldClientOptions): WorldClientHandle
         lastCount = world.count;
         options.onWorld(world, serverNowMs);
       }
-      schedulePoll(30_000, pollStaticWorld);
+      schedulePoll(15_000, pollStaticWorld);
     } catch {
       if (stopped) return;
       if (lastCount === -1 && primaryWorldUrl !== bundledFallbackUrl) {
