@@ -29,6 +29,27 @@ export interface CameraViewTargets {
   initLookAtPos: [number, number, number];
 }
 
+export const LANTERN_BASE_INTENSITY = 28.0;
+
+/**
+ * Computes a gentle ±2.5% warm lantern breath multiplier around 1.0 (strictly bounded to ±3%).
+ * Returns 1.0 deterministically when reducedMotion or proofLocked is active.
+ */
+export function computeLanternFlicker(
+  elapsedS: number,
+  reducedMotion: boolean,
+  proofLocked: boolean,
+): number {
+  if (reducedMotion || proofLocked || !Number.isFinite(elapsedS)) {
+    return 1;
+  }
+  const wave =
+    Math.sin(elapsedS * 1.35) * 0.55 +
+    Math.sin(elapsedS * 2.9 + 1.1) * 0.3 +
+    Math.sin(elapsedS * 4.7 + 2.4) * 0.15;
+  return 1 + wave * 0.025;
+}
+
 /** Binary-search upper bound: count of elements in sorted `ticks` that are `<= targetTick`. */
 export function upperBound(sortedTicks: readonly number[], targetTick: number): number {
   let lo = 0;
@@ -216,6 +237,8 @@ export class CathedralScene {
   private readonly lanternLight: THREE.PointLight;
   private readonly figureFillLight: THREE.PointLight;
   private readonly lanternCore: THREE.Mesh;
+  private readonly lanternCoreMat: THREE.MeshBasicMaterial;
+  private readonly lanternBaseColor = new THREE.Color(0xe89b48);
   private readonly lancetGlowMesh: THREE.Mesh;
   private readonly floorMesh: THREE.Mesh;
   private readonly hoistRope: THREE.Mesh;
@@ -258,6 +281,7 @@ export class CathedralScene {
 
   // Render-on-demand / visibility state (§3.3)
   private rafId: number | null = null;
+  private idleLanternTimer: number | null = null;
   private isHidden = false;
   private proofLocked = false;
   private startPerfMs = performance.now();
@@ -361,7 +385,7 @@ export class CathedralScene {
     this.scene.add(this.rimLight.target);
 
     // Mason's lantern: 28 candela, decay 2, distance 14m, castShadow = false (§3.1)
-    this.lanternLight = new THREE.PointLight(0xe89b48, 28.0, 14, 2);
+    this.lanternLight = new THREE.PointLight(0xe89b48, LANTERN_BASE_INTENSITY, 14, 2);
     this.lanternLight.castShadow = false;
     this.scene.add(this.lanternLight);
 
@@ -372,9 +396,10 @@ export class CathedralScene {
     this.scene.add(this.figureFillLight);
 
     // Emissive #E89B48 lantern core seated inside the iron cage on the scaffold bracket
+    this.lanternCoreMat = new THREE.MeshBasicMaterial({ color: 0xe89b48 });
     this.lanternCore = new THREE.Mesh(
       new THREE.CylinderGeometry(0.062, 0.062, 0.19, 8),
-      new THREE.MeshBasicMaterial({ color: 0xe89b48 }),
+      this.lanternCoreMat,
     );
     this.lanternCore.visible = false;
     this.scene.add(this.lanternCore);
@@ -479,8 +504,12 @@ export class CathedralScene {
     this.handleMotionChange = (e: MediaQueryListEvent) => {
       this.reducedMotion = e.matches;
       if (this.reducedMotion) {
+        this.stopIdleLanternTimer();
+        this.updateLanternWarmth(0);
         this.snapAllArrivals();
         this.renderOnce();
+      } else if (this.rafId === null) {
+        this.startIdleLanternTimer();
       }
     };
     this.motionQuery.addEventListener("change", this.handleMotionChange);
@@ -671,10 +700,13 @@ export class CathedralScene {
   }
 
   private clearPendingArrivalsForScrub(): void {
+    for (let i = 0; i < DUST_POOL_SIZE; i++) {
+      this.dustParticles[i]!.active = false;
+    }
+    this.dustMesh.visible = false;
     if (!this.activeMesh || !this.activePlacedAtAttr || this.arrivals.length === 0) {
       this.arrivals = [];
       this.hoistRope.visible = false;
-      this.dustMesh.visible = false;
       return;
     }
     for (const a of this.arrivals) {
@@ -683,7 +715,6 @@ export class CathedralScene {
     }
     this.arrivals = [];
     this.hoistRope.visible = false;
-    this.dustMesh.visible = false;
     this.activeMesh.instanceMatrix.needsUpdate = true;
     this.activePlacedAtAttr.needsUpdate = true;
   }
@@ -1854,7 +1885,52 @@ export class CathedralScene {
       }
     }
 
+    // 6. Subtle ±2.5% warm lantern breath (deterministic under proofLocked / reducedMotion)
+    this.updateLanternWarmth(nowLocalS);
+
     return activeMotion;
+  }
+
+  private updateLanternWarmth(elapsedS: number): void {
+    const factor = computeLanternFlicker(elapsedS, this.reducedMotion, this.proofLocked);
+    this.lanternLight.intensity = LANTERN_BASE_INTENSITY * factor;
+    this.lanternCoreMat.color.copy(this.lanternBaseColor).multiplyScalar(factor);
+  }
+
+  private startIdleLanternTimer(): void {
+    if (
+      this.idleLanternTimer !== null ||
+      this.proofLocked ||
+      this.isHidden ||
+      this.reducedMotion ||
+      this.rafId !== null ||
+      !this.lanternCore.visible ||
+      !this.world
+    ) {
+      return;
+    }
+    this.idleLanternTimer = window.setInterval(() => {
+      if (
+        this.proofLocked ||
+        this.isHidden ||
+        this.reducedMotion ||
+        this.rafId !== null ||
+        !this.lanternCore.visible
+      ) {
+        this.stopIdleLanternTimer();
+        return;
+      }
+      this.localElapsedS = (performance.now() - this.startPerfMs) / 1000;
+      this.updateLanternWarmth(this.localElapsedS);
+      this.renderOnce();
+    }, 110);
+  }
+
+  private stopIdleLanternTimer(): void {
+    if (this.idleLanternTimer !== null) {
+      window.clearInterval(this.idleLanternTimer);
+      this.idleLanternTimer = null;
+    }
   }
 
   private renderOnce(): void {
@@ -1867,6 +1943,7 @@ export class CathedralScene {
 
   private ensureLoopRunning(): void {
     if (this.proofLocked || this.isHidden || this.rafId !== null) return;
+    this.stopIdleLanternTimer();
     this.lastFrameMs = performance.now();
 
     const tick = (nowMs: number) => {
@@ -1885,6 +1962,7 @@ export class CathedralScene {
         this.rafId = window.requestAnimationFrame(tick);
       } else {
         this.rafId = null;
+        this.startIdleLanternTimer();
       }
     };
 
@@ -1892,6 +1970,7 @@ export class CathedralScene {
   }
 
   private stopLoop(): void {
+    this.stopIdleLanternTimer();
     if (this.rafId !== null) {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;

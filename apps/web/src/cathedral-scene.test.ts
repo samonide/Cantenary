@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeCameraViewTargets,
+  computeLanternFlicker,
   computeMasonPose,
   computeSitePropsKey,
   upperBound,
@@ -59,5 +60,22 @@ describe("CathedralScene intra-bay static props & mason orientation", () => {
     const vaultDesktop = computeCameraViewTargets("vault", newest, 28.8, -1, false);
     expect(vaultDesktop.camTargetPos).toEqual([1.1, 2.1, 32.0]);
     expect(vaultDesktop.lookAtTarget).toEqual([0, 12.6, 24.6]);
+  });
+
+  it("keeps lantern flicker strictly within ±3% and static under reducedMotion or proofLocked", () => {
+    expect(computeLanternFlicker(12.5, true, false)).toBe(1);
+    expect(computeLanternFlicker(12.5, false, true)).toBe(1);
+    expect(computeLanternFlicker(Number.NaN, false, false)).toBe(1);
+
+    const samples: number[] = [];
+    for (let i = 0; i < 600; i++) {
+      const f = computeLanternFlicker(i * 0.13, false, false);
+      expect(f).toBeGreaterThanOrEqual(0.97);
+      expect(f).toBeLessThanOrEqual(1.03);
+      samples.push(f);
+    }
+    const min = Math.min(...samples);
+    const max = Math.max(...samples);
+    expect(max - min).toBeGreaterThan(0.02);
   });
 });
