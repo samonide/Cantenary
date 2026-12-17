@@ -109,36 +109,36 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
           vec3 colFresh = vec3(0.839, 0.808, 0.745);     // #D6CEBE fresh-cut highlight
           vec3 colMortar = vec3(0.240, 0.225, 0.198);    // recessed #4A463E mortar seam
 
-          // Per-face 2D world-space 2-octave value noise + horizontal chisel striations + micro-pitting (scale 18.0)
+          // Block-scale per-face 2D world-space noise + horizontal chisel striations + fine micro-pitting
           vec2 fuv = faceWorldUV(vWorldPos, vWorldNorm);
-          float oct1 = valueNoise2D(fuv * 1.9);
-          float oct2 = valueNoise2D(fuv * 4.8);
-          float chisel = valueNoise2D(vec2(fuv.x * 2.2, fuv.y * 12.0));
-          float microPit = valueNoise2D(fuv * 18.0);
-          float grain = ((oct1 * 0.65 + oct2 * 0.35) - 0.5) * 0.18
-                      + ((chisel * 0.6 + microPit * 0.4) - 0.5) * 0.11;
+          float oct1 = valueNoise2D(fuv * 4.5);
+          float oct2 = valueNoise2D(fuv * 12.0);
+          float chisel = valueNoise2D(vec2(fuv.x * 4.0, fuv.y * 28.0));
+          float microPit = valueNoise2D(fuv * 45.0);
+          float grain = ((oct1 * 0.65 + oct2 * 0.35) - 0.5) * 0.28
+                      + ((chisel * 0.6 + microPit * 0.4) - 0.5) * 0.22;
 
           // Vertical weathering streaks, damp pier base, & soot-darkened undersides
           float baseDamp = 1.0 - smoothstep(0.0, 2.9, vCourseY);
           float underside = smoothstep(-0.08, -0.65, vWorldNorm.y);
-          float rainStreaks = smoothstep(0.32, 0.78, valueNoise2D(vec2(fuv.x * 4.2, vWorldPos.y * 0.55)));
-          float weatherAmt = clamp(baseDamp * 0.52 + underside * 0.48 + rainStreaks * 0.32, 0.0, 0.86);
+          float rainStreaks = smoothstep(0.28, 0.76, valueNoise2D(vec2(fuv.x * 7.5, vWorldPos.y * 1.1)));
+          float weatherAmt = clamp(baseDamp * 0.56 + underside * 0.50 + rainStreaks * 0.38, 0.0, 0.88);
 
           vec3 stoneCol = mix(colBase, colWeather, weatherAmt);
 
-          // Per-instance ±9% tonal variation so adjacent dressed blocks read individually
-          stoneCol *= (1.0 + (vJitter - 0.5) * 0.18 + grain);
+          // Per-instance ±10% tonal variation so adjacent dressed blocks read individually
+          stoneCol *= (1.0 + (vJitter - 0.5) * 0.20 + grain);
 
-          // Distance-faded dressed edge chamfer/AO (#5C564D within 0.025m) & recessed #4A463E mortar seam
+          // Distance-faded dressed edge chamfer/AO (#5C564D) & deeper recessed #4A463E mortar seam
           float camDist = length(cameraPosition - vWorldPos);
-          float mortarFade = 1.0 - smoothstep(14.0, 36.0, camDist);
+          float mortarFade = 1.0 - smoothstep(14.0, 38.0, camDist);
           vec3 edgeDist = vec3(0.5) - abs(vLocalPos);
           float minEdge = min(min(edgeDist.x, edgeDist.y), edgeDist.z);
-          float chip = (microPit - 0.5) * 0.018;
+          float chip = (microPit - 0.5) * 0.024;
           vec3 colChamfer = vec3(0.361, 0.337, 0.302); // #5C564D dressed arris chamfer/AO
-          float chamferMask = (1.0 - smoothstep(0.022, 0.085 + chip, minEdge)) * mortarFade * 0.18;
+          float chamferMask = (1.0 - smoothstep(0.024, 0.095 + chip, minEdge)) * mortarFade * 0.26;
           stoneCol = mix(stoneCol, colChamfer, chamferMask);
-          float mortarMask = (1.0 - smoothstep(0.008, 0.032 + chip, minEdge)) * mortarFade * 0.72;
+          float mortarMask = (1.0 - smoothstep(0.010, 0.038 + chip, minEdge)) * mortarFade * 0.82;
           stoneCol = mix(stoneCol, colMortar, mortarMask);
 
           // Fresh-stone exponential cooling exp(-max(0, uNow - aPlacedAt) / 3.2)
@@ -150,18 +150,20 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
         .replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
-          float roughOct2 = valueNoise2D(faceWorldUV(vWorldPos, vWorldNorm) * 4.8);
+          float roughOct2 = valueNoise2D(faceWorldUV(vWorldPos, vWorldNorm) * 12.0);
           roughnessFactor = clamp(0.82 + (roughOct2 - 0.5) * 0.18, 0.78, 0.98);`,
         )
         .replace(
           "#include <normal_fragment_maps>",
           `#include <normal_fragment_maps>
           #ifndef CANTENARY_MOBILE
-            vec2 puv = faceWorldUV(vWorldPos, vWorldNorm) * 18.0;
-            float p0 = valueNoise2D(puv);
-            float px = valueNoise2D(puv + vec2(0.18, 0.0)) - p0;
-            float py = valueNoise2D(puv + vec2(0.0, 0.18)) - p0;
-            normal = normalize(normal + vec3(px, py, 0.0) * 0.22);
+            vec2 puv = faceWorldUV(vWorldPos, vWorldNorm);
+            float p0 = valueNoise2D(puv * 36.0);
+            float px = valueNoise2D(puv * 36.0 + vec2(0.22, 0.0)) - p0;
+            float py = valueNoise2D(puv * 36.0 + vec2(0.0, 0.22)) - p0;
+            float c0 = valueNoise2D(vec2(puv.x * 4.0, puv.y * 28.0));
+            float cy = valueNoise2D(vec2(puv.x * 4.0, puv.y * 28.0 + 0.28)) - c0;
+            normal = normalize(normal + vec3(px * 0.34, (py + cy * 0.75) * 0.38, 0.0));
           #endif`,
         )
         .replace(
@@ -173,7 +175,7 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
   };
 
   material.customProgramCacheKey = () =>
-    isMobile ? "cantenary-stone-v1.3-mobile" : "cantenary-stone-v1.3-desktop";
+    isMobile ? "cantenary-stone-v1.4-mobile" : "cantenary-stone-v1.4-desktop";
 
   return {
     material,
@@ -236,14 +238,122 @@ export function createTimberMaterial(roughness = 0.95): THREE.MeshStandardMateri
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-        float grain = tNoise(vec2(vTimberWp.x * 16.0 + vTimberWp.z * 16.0, vTimberWp.y * 2.4));
-        float knots = tNoise(vec2(vTimberWp.x * 4.5, vTimberWp.y * 4.5 + vTimberWp.z * 4.5));
-        float shade = 0.78 + grain * 0.28 + (knots - 0.5) * 0.14;
+        float grainA = tNoise(vec2(vTimberWp.x * 34.0 + vTimberWp.z * 34.0, vTimberWp.y * 4.5));
+        float grainB = tNoise(vec2(vTimberWp.x * 12.0 + vTimberWp.y * 32.0, vTimberWp.z * 5.0));
+        float knots = tNoise(vec2(vTimberWp.x * 7.0, vTimberWp.y * 7.0 + vTimberWp.z * 7.0));
+        float fibers = mix(grainA, grainB, 0.45);
+        float shade = 0.68 + fibers * 0.48 + (knots - 0.5) * 0.24;
         diffuseColor.rgb *= shade;`,
       );
   };
 
-  material.customProgramCacheKey = () => "cantenary-timber-v1";
+  material.customProgramCacheKey = () => "cantenary-timber-v2";
+  return material;
+}
+
+/**
+ * Procedural dressed-limestone shader for static architectural stone boxes
+ * (doorway jambs, threshold step, lintel, Bay 04 backdrop wall) so they share
+ * the same block-scale chisel striations, weathering, and arris chamfer instead
+ * of reading as flat beige boxes.
+ */
+export function createStaticStoneMaterial(isMobile: boolean): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.9,
+    metalness: 0.01,
+  });
+
+  material.onBeforeCompile = (shader) => {
+    const mobileDefine = isMobile ? "#define CANTENARY_MOBILE 1\n" : "";
+
+    shader.vertexShader =
+      mobileDefine +
+      shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          varying vec3 vStaticWp;
+          varying vec3 vStaticWn;
+          varying vec3 vStaticLp;`,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          vStaticLp = position;
+          vec4 swp = vec4(transformed, 1.0);
+          vec3 swn = objectNormal;
+          #ifdef USE_INSTANCING
+            swp = instanceMatrix * swp;
+            swn = mat3(instanceMatrix) * swn;
+          #endif
+          swp = modelMatrix * swp;
+          vStaticWp = swp.xyz;
+          vStaticWn = normalize(mat3(modelMatrix) * swn);`,
+        );
+
+    shader.fragmentShader =
+      mobileDefine +
+      shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          varying vec3 vStaticWp;
+          varying vec3 vStaticWn;
+          varying vec3 vStaticLp;
+          float sHash(vec2 p) {
+            p = fract(p * vec2(123.34, 456.21));
+            p += dot(p, p + 45.32);
+            return fract(p.x * p.y);
+          }
+          float sNoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(sHash(i), sHash(i + vec2(1.0, 0.0)), f.x),
+              mix(sHash(i + vec2(0.0, 1.0)), sHash(i + vec2(1.0, 1.0)), f.x),
+              f.y
+            );
+          }
+          vec2 sFaceUV(vec3 wp, vec3 wn) {
+            vec3 an = abs(wn);
+            if (an.x >= an.y && an.x >= an.z) return wp.zy;
+            if (an.y >= an.x && an.y >= an.z) return wp.xz;
+            return wp.xy;
+          }`,
+        )
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+          vec2 fuv = sFaceUV(vStaticWp, vStaticWn);
+          float o1 = sNoise(fuv * 4.5);
+          float o2 = sNoise(fuv * 12.0);
+          float ch = sNoise(vec2(fuv.x * 4.0, fuv.y * 28.0));
+          float pit = sNoise(fuv * 45.0);
+          float grain = ((o1 * 0.65 + o2 * 0.35) - 0.5) * 0.22
+                      + ((ch * 0.6 + pit * 0.4) - 0.5) * 0.18;
+          vec3 edgeD = vec3(0.5) - abs(vStaticLp);
+          float mEdge = min(min(edgeD.x, edgeD.y), edgeD.z);
+          float seam = (1.0 - smoothstep(0.008, 0.036, mEdge)) * 0.45;
+          diffuseColor.rgb *= (1.78 + grain);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.22, 0.19), seam);`,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+          #ifndef CANTENARY_MOBILE
+            vec2 puv = sFaceUV(vStaticWp, vStaticWn);
+            float p0 = sNoise(puv * 34.0);
+            float px = sNoise(puv * 34.0 + vec2(0.22, 0.0)) - p0;
+            float py = sNoise(puv * 34.0 + vec2(0.0, 0.22)) - p0;
+            normal = normalize(normal + vec3(px, py, 0.0) * 0.30);
+          #endif`,
+        );
+  };
+
+  material.customProgramCacheKey = () =>
+    isMobile ? "cantenary-static-stone-v1-mobile" : "cantenary-static-stone-v1-desktop";
   return material;
 }
 
@@ -263,12 +373,14 @@ export function createMasonSilhouetteMaterial(): THREE.MeshStandardMaterial {
       "#include <emissivemap_fragment>",
       `#include <emissivemap_fragment>
       vec3 viewDir = normalize(vViewPosition);
-      float fresnel = pow(1.0 - max(dot(normalize(normal), viewDir), 0.0), 2.8);
-      totalEmissiveRadiance += vec3(0.91, 0.77, 0.56) * fresnel * 0.48;`,
+      float ndv = max(dot(normalize(normal), viewDir), 0.0);
+      float fresnel = pow(1.0 - ndv, 2.4);
+      float warmRim = smoothstep(0.10, 0.65, fresnel);
+      totalEmissiveRadiance += vec3(0.95, 0.72, 0.42) * (fresnel * 0.45 + warmRim * 0.78);`,
     );
   };
 
-  material.customProgramCacheKey = () => "cantenary-mason-rim-v2";
+  material.customProgramCacheKey = () => "cantenary-mason-rim-v3";
   return material;
 }
 
