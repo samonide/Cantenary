@@ -20,6 +20,7 @@ import {
   DEFAULT_INITIAL_COUNT,
   DEFAULT_PACING_SECONDS,
   DEFAULT_TARGET_TOTAL,
+  getRecentStones,
   tickWorld,
   toApiStatePayload,
   validateWorld,
@@ -221,10 +222,45 @@ describe("Compact world persistence, API payload, and SVG fallback", () => {
       },
     });
     expect(payload.latestStone).toBeDefined();
+    expect(payload.recent).toHaveLength(10);
+    expect(payload.recent![0]!.stoneId).toBe("S-048240");
 
     const svg = generateMilestoneSvg(world);
     expect(svg).toContain("<svg");
     expect(svg).toContain("Bay 05");
+  });
+
+  it("backfills getRecentStones cleanly without duplicating committed stones", () => {
+    const seeded = createSeededWorld({ updatedAt: "2026-12-18T00:00:00Z", pacingSeconds: 600 });
+    const seedRecent = getRecentStones(seeded, 10);
+    expect(seedRecent).toHaveLength(10);
+    expect(seedRecent.map((r) => r.stoneId)).toEqual([
+      "S-048240",
+      "S-048239",
+      "S-048238",
+      "S-048237",
+      "S-048236",
+      "S-048235",
+      "S-048234",
+      "S-048233",
+      "S-048232",
+      "S-048231",
+    ]);
+    expect(seedRecent[0]!.placedAt).toBe("2026-12-18T00:00:00.000Z");
+    expect(seedRecent[1]!.placedAt).toBe("2026-12-17T23:50:00.000Z");
+
+    const w1 = tickWorld(seeded, "2026-12-18T00:10:00Z");
+    const w2 = tickWorld(w1, "2026-12-18T00:20:00Z");
+    const afterTwo = getRecentStones(w2, 10);
+    expect(afterTwo).toHaveLength(10);
+    expect(new Set(afterTwo.map((r) => r.stoneId)).size).toBe(10);
+    expect(afterTwo.slice(0, 4).map((r) => r.stoneId)).toEqual([
+      "S-048242",
+      "S-048241",
+      "S-048240",
+      "S-048239",
+    ]);
+    expect(afterTwo[2]!.placedAt).toBe("2026-12-18T00:00:00.000Z");
   });
 
   it("rejects corrupted world state invariants", () => {

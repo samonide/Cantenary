@@ -1,6 +1,6 @@
 import { CATHEDRAL, materializeVisibleStones, planStoneAtTick } from "./grammar.js";
 import { createPrngState, nextRandom } from "./prng.js";
-import type { ApiStatePayload, Stone, WorldState } from "./types.js";
+import type { ApiStatePayload, LatestStoneSummary, Stone, WorldState } from "./types.js";
 
 export const DEFAULT_SEED = 1163;
 export const DEFAULT_INITIAL_COUNT = 48_240; // 4 completed lower bays + active Bay 05 scaffold
@@ -146,6 +146,58 @@ export function tickWorld(world: WorldState, timestamp?: string): WorldState {
   };
 }
 
+/**
+ * Returns up to `limit` newest stone summaries (newest-first).
+ * Backfills downward from `world.seed.initialCount` without duplicating committed ticks,
+ * anchoring synthetic backfill timestamps to `world.latest.placedAt`.
+ */
+export function getRecentStones(world: WorldState, limit = 10): LatestStoneSummary[] {
+  if (limit <= 0) return [];
+
+  const committed: LatestStoneSummary[] = world.committedStones
+    .slice(-limit)
+    .reverse()
+    .map((s) => ({
+      stoneId: s.id,
+      bay: s.bay,
+      pier: s.pier,
+      type: s.type,
+      placedAt: s.placedAt,
+    }));
+
+  const needed = limit - committed.length;
+  if (needed <= 0) {
+    return committed;
+  }
+
+  const parsedAnchor = Date.parse(world.latest.placedAt);
+  const fallbackAnchor = Date.parse(world.meta.updatedAt);
+  const anchorMs = Number.isFinite(parsedAnchor)
+    ? parsedAnchor
+    : Number.isFinite(fallbackAnchor)
+      ? fallbackAnchor
+      : 0;
+  const pacingMs = world.meta.pacingSeconds * 1000;
+
+  const startTick = Math.min(world.seed.initialCount, world.count);
+  const minTick = Math.max(1, world.count - limit + 1);
+
+  for (let tick = startTick; tick >= minTick && committed.length < limit; tick--) {
+    const planned = planStoneAtTick(tick);
+    const stepIndex = world.count - tick;
+    const placedAt = new Date(anchorMs - stepIndex * pacingMs).toISOString();
+    committed.push({
+      stoneId: formatStoneId(tick),
+      bay: planned.bay,
+      pier: planned.pier,
+      type: planned.type,
+      placedAt,
+    });
+  }
+
+  return committed;
+}
+
 export function toApiStatePayload(
   world: WorldState,
   serverNow: string = new Date().toISOString(),
@@ -161,6 +213,7 @@ export function toApiStatePayload(
     ...(world.meta.demoPacing ? { demoPacing: true } : {}),
     latest: world.latest,
     ...(latestStone ? { latestStone } : {}),
+    recent: getRecentStones(world, 10),
   };
 }
 

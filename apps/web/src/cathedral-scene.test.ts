@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { computeMasonPose, computeSitePropsKey } from "./cathedral-scene.js";
+import {
+  computeCameraViewTargets,
+  computeMasonPose,
+  computeSitePropsKey,
+  upperBound,
+} from "./cathedral-scene.js";
 
 describe("CathedralScene intra-bay static props & mason orientation", () => {
   it("invalidates static props key when activeSide flips or lantern height changes within the same bay", () => {
@@ -29,5 +34,30 @@ describe("CathedralScene intra-bay static props & mason orientation", () => {
       expect(worldHandX).toBeCloseTo(pose.rodX, 6);
       expect(worldHandZ).toBeCloseTo(pose.rodZ, 6);
     }
+  });
+
+  it("binary-searches upperBound accurately for zero-allocation scrub counts", () => {
+    const ticks = [10, 20, 35, 35, 50, 100];
+    expect(upperBound(ticks, 0)).toBe(0);
+    expect(upperBound(ticks, 10)).toBe(1);
+    expect(upperBound(ticks, 34)).toBe(2);
+    expect(upperBound(ticks, 35)).toBe(4);
+    expect(upperBound(ticks, 99)).toBe(5);
+    expect(upperBound(ticks, 100)).toBe(6);
+    expect(upperBound(ticks, 500)).toBe(6);
+  });
+
+  it("computes Active Bay, Nave, and Vault camera targets per spec §3.2", () => {
+    const newest: [number, number, number] = [-5.11, 3.825, 28.52];
+    const activeDesktop = computeCameraViewTargets("active-bay", newest, 28.8, -1, false);
+    expect(activeDesktop.camTargetPos[2]).toBeCloseTo(36.3, 4);
+
+    const naveMobile = computeCameraViewTargets("nave", newest, 28.8, -1, true);
+    expect(naveMobile.camTargetPos).toEqual([0, 2.4, 28.8 + 18.5]);
+    expect(naveMobile.lookAtTarget).toEqual([0, 5.8, 14.8]);
+
+    const vaultDesktop = computeCameraViewTargets("vault", newest, 28.8, -1, false);
+    expect(vaultDesktop.camTargetPos).toEqual([1.1, 2.1, 32.0]);
+    expect(vaultDesktop.lookAtTarget).toEqual([0, 12.6, 24.6]);
   });
 });

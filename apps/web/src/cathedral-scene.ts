@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { createArticulatedMasonGeometry } from "./mason-geometry.js";
 import {
+  createLancetGlowMesh,
   createMasonSilhouetteMaterial,
   createProceduralStoneMaterial,
   createSkyDome,
@@ -19,20 +20,105 @@ import {
   type StoneMaterialHandle,
 } from "./stone-material.js";
 
+export type CameraViewMode = "active-bay" | "nave" | "vault";
+
+export interface CameraViewTargets {
+  camTargetPos: [number, number, number];
+  lookAtTarget: [number, number, number];
+  initCamPos: [number, number, number];
+  initLookAtPos: [number, number, number];
+}
+
+/** Binary-search upper bound: count of elements in sorted `ticks` that are `<= targetTick`. */
+export function upperBound(sortedTicks: readonly number[], targetTick: number): number {
+  let lo = 0;
+  let hi = sortedTicks.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sortedTicks[mid]! <= targetTick) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+/** Pure helper computing camera targets for Active Bay, Nave, and Vault presets (§3.2). */
+export function computeCameraViewTargets(
+  mode: CameraViewMode,
+  newestPosition: readonly [number, number, number],
+  activeZ: number,
+  activeSide: -1 | 1,
+  isMobile: boolean,
+): CameraViewTargets {
+  if (mode === "nave") {
+    const camTargetPos: [number, number, number] = [0, 2.4, activeZ + (isMobile ? 18.5 : 15.0)];
+    const lookAtTarget: [number, number, number] = [0, 5.8, Math.max(0, activeZ - 14.0)];
+    return {
+      camTargetPos,
+      lookAtTarget,
+      initCamPos: camTargetPos,
+      initLookAtPos: lookAtTarget,
+    };
+  }
+  if (mode === "vault") {
+    const camTargetPos: [number, number, number] = [
+      -activeSide * 1.1,
+      2.1,
+      activeZ + (isMobile ? 4.5 : 3.2),
+    ];
+    const lookAtTarget: [number, number, number] = [0, 12.6, activeZ - 4.2];
+    return {
+      camTargetPos,
+      lookAtTarget,
+      initCamPos: camTargetPos,
+      initLookAtPos: lookAtTarget,
+    };
+  }
+
+  const preset = getCameraPreset(newestPosition[1], isMobile);
+  const camZ = activeZ + preset.standoff;
+  const focusX = newestPosition[0] * (isMobile ? 0.42 : 0.28);
+  const targetLookY =
+    !isMobile && preset.band === "floor" ? 3.55 : Math.max(4.4, preset.targetY + 0.4);
+  const initLookY =
+    !isMobile && preset.band === "floor" ? 3.45 : Math.max(4.1, preset.targetY + 0.1);
+
+  return {
+    camTargetPos: [-activeSide * (isMobile ? 0.35 : 0.65), preset.eyeY, camZ],
+    lookAtTarget: [focusX, targetLookY, activeZ - 6.5],
+    initCamPos: [-activeSide * 0.95, preset.eyeY, camZ + 2.4],
+    initLookAtPos: [focusX * 0.75, initLookY, activeZ - 5.5],
+  };
+}
+
 interface ArrivalAnimation {
   chunkIndex: number; // -1 means active buffer
   instanceIndex: number;
   stone: Stone;
   startLocalS: number;
   serverPlacedAtS: number;
+  hoistAudioTriggered: boolean;
   dustTriggered: boolean;
 }
 
 interface DustParticle {
   active: boolean;
   startLocalS: number;
+  durationS: number;
+  drag: number;
+  gravityY: number;
+  isSilt: boolean;
   origin: THREE.Vector3;
   velocity: THREE.Vector3;
+  scale: number;
+}
+
+interface SunbeamMote {
+  base: THREE.Vector3;
+  phase: number;
+  speed: number;
   scale: number;
 }
 
@@ -49,9 +135,8 @@ const ARRIVAL_GRAVITY_S = 0.09;
 const ARRIVAL_CONTACT_S = ARRIVAL_LOWER_S + ARRIVAL_PAUSE_S + ARRIVAL_GRAVITY_S; // 3.21s
 const ARRIVAL_SEAT_S = 0.25;
 const ARRIVAL_TOTAL_S = ARRIVAL_CONTACT_S + ARRIVAL_SEAT_S; // 3.46s
-const DUST_DURATION_S = 2.5;
 const DUST_POOL_SIZE = 72;
-const BAYS_PER_CHUNK = 8;
+const SUNBEAM_MOTE_COUNT = 72;
 
 function easeInOutCubic(t: number): number {
   const c = Math.max(0, Math.min(1, t));
@@ -82,6 +167,7 @@ export interface CathedralSceneOptions {
   getServerNowSeconds: () => number;
   onContextLost: () => void;
   onContextRestored: () => void;
+  onAudioEvent?: (event: "hoist" | "contact") => void;
 }
 
 export function computeSitePropsKey(
@@ -117,8 +203,10 @@ export class CathedralScene {
   private readonly getServerNowSeconds: () => number;
   private readonly onContextLostCb: () => void;
   private readonly onContextRestoredCb: () => void;
+  private readonly onAudioEventCb: ((event: "hoist" | "contact") => void) | undefined;
 
   private readonly isMobile: boolean;
+  private readonly baysPerChunk: number;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -128,20 +216,23 @@ export class CathedralScene {
   private readonly lanternLight: THREE.PointLight;
   private readonly figureFillLight: THREE.PointLight;
   private readonly lanternCore: THREE.Mesh;
+  private readonly lancetGlowMesh: THREE.Mesh;
   private readonly floorMesh: THREE.Mesh;
   private readonly hoistRope: THREE.Mesh;
   private readonly masonMesh: THREE.Mesh;
 
-  // 8-bay completed InstancedMesh chunks + 1 active construction buffer (§3.2)
+  // Completed InstancedMesh chunks (32 bays/chunk on mobile, 8 on desktop) + active buffer (§3.2, §4.2)
   private completedChunks: THREE.InstancedMesh[] = [];
+  private completedChunkTicks: number[][] = [];
   private activeMesh: THREE.InstancedMesh | null = null;
+  private activeTicks: number[] = [];
   private activeCapacity = 0;
   private activeCount = 0;
   private activeJitterAttr: THREE.InstancedBufferAttribute | null = null;
   private activePlacedAtAttr: THREE.InstancedBufferAttribute | null = null;
   private activeCourseYAttr: THREE.InstancedBufferAttribute | null = null;
 
-  // Merged static instanced props keeping total visible draw calls <= 11 (budget <=12 mobile, <=25 desktop)
+  // Merged static instanced props keeping total visible draw calls within mobile <= 12 / desktop <= 25
   private staticBoxMesh: THREE.InstancedMesh | null = null;
   private timberBoxMesh: THREE.InstancedMesh | null = null;
   private timberCylMesh: THREE.InstancedMesh | null = null;
@@ -151,11 +242,19 @@ export class CathedralScene {
   private dustParticles: DustParticle[] = [];
   private dustCursor = 0;
 
+  private sunbeamMotesMesh: THREE.InstancedMesh | null = null;
+  private sunbeamMotes: SunbeamMote[] = [];
+
   private world: WorldState | null = null;
   private visibleStones: Stone[] = [];
   private arrivals: ArrivalAnimation[] = [];
   private reducedMotion: boolean;
   private lastContactServerS = -1000;
+  private scrubTick: number | null = null;
+  private lastScrubShadowMs = 0;
+  private chronicleOpen = false;
+  private cameraViewMode: CameraViewMode = "active-bay";
+  private cameraOverrideTriggered = false;
 
   // Render-on-demand / visibility state (§3.3)
   private rafId: number | null = null;
@@ -191,8 +290,10 @@ export class CathedralScene {
     this.getServerNowSeconds = options.getServerNowSeconds;
     this.onContextLostCb = options.onContextLost;
     this.onContextRestoredCb = options.onContextRestored;
+    this.onAudioEventCb = options.onAudioEvent;
 
     this.isMobile = window.innerWidth < 768;
+    this.baysPerChunk = this.isMobile ? 32 : 8;
     this.motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.reducedMotion = this.motionQuery.matches;
 
@@ -229,6 +330,8 @@ export class CathedralScene {
     this.scene.background = new THREE.Color(0x0b0e14);
     this.scene.fog = new THREE.FogExp2(0x141820, 0.022);
     this.scene.add(createSkyDome());
+    this.lancetGlowMesh = createLancetGlowMesh();
+    this.scene.add(this.lancetGlowMesh);
 
     const aspect = Math.max(this.container.clientWidth, 1) / Math.max(this.container.clientHeight, 1);
     this.camera = new THREE.PerspectiveCamera(this.computeVerticalFov(aspect), aspect, 0.15, 180);
@@ -311,14 +414,15 @@ export class CathedralScene {
     this.stoneHandle = createProceduralStoneMaterial(this.isMobile);
 
     // Mortar dust instanced billboard pool (hidden when inactive so 0 idle draw calls)
+    const softDustTex = createSoftDustTexture();
     const dustGeo = new THREE.PlaneGeometry(0.42, 0.42);
     const dustMat = new THREE.MeshBasicMaterial({
-      map: createSoftDustTexture(),
+      map: softDustTex,
       color: 0xd6cebe,
       transparent: true,
       opacity: 0.28,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     });
     this.dustMesh = new THREE.InstancedMesh(dustGeo, dustMat, DUST_POOL_SIZE);
     this.dustMesh.frustumCulled = false;
@@ -327,6 +431,10 @@ export class CathedralScene {
       this.dustParticles.push({
         active: false,
         startLocalS: -100,
+        durationS: 2.5,
+        drag: 1.8,
+        gravityY: -0.22,
+        isSilt: false,
         origin: new THREE.Vector3(),
         velocity: new THREE.Vector3(),
         scale: 0,
@@ -337,6 +445,36 @@ export class CathedralScene {
     }
     this.dustMesh.instanceMatrix.needsUpdate = true;
     this.scene.add(this.dustMesh);
+
+    // Desktop-only sunbeam dust motes (§4.1: +1 draw call desktop, 0 mobile, frozen when idle)
+    if (!this.isMobile) {
+      const moteGeo = new THREE.PlaneGeometry(0.08, 0.08);
+      const moteMat = new THREE.MeshBasicMaterial({
+        map: softDustTex,
+        color: 0xe8c48e,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.FrontSide,
+      });
+      const motesMesh = new THREE.InstancedMesh(moteGeo, moteMat, SUNBEAM_MOTE_COUNT);
+      motesMesh.frustumCulled = false;
+      for (let i = 0; i < SUNBEAM_MOTE_COUNT; i++) {
+        // Deterministic quasi-random distribution inside slanted sunbeam volume
+        const u = ((i * 73) % 97) / 97;
+        const v = ((i * 41 + 19) % 89) / 89;
+        const w = ((i * 59 + 31) % 83) / 83;
+        this.sunbeamMotes.push({
+          base: new THREE.Vector3((u - 0.5) * 6.8, 0.8 + v * 7.5, (w - 0.5) * 11.0),
+          phase: (i * 0.618) % (Math.PI * 2),
+          speed: 0.08 + (i % 5) * 0.02,
+          scale: 0.75 + (i % 4) * 0.22,
+        });
+      }
+      this.sunbeamMotesMesh = motesMesh;
+      this.scene.add(motesMesh);
+    }
 
     this.handleMotionChange = (e: MediaQueryListEvent) => {
       this.reducedMotion = e.matches;
@@ -359,6 +497,9 @@ export class CathedralScene {
         this.stopLoop();
       } else {
         this.snapAllArrivals();
+        if (this.scrubTick !== null) {
+          this.applyScrubTick(this.scrubTick);
+        }
         this.lastFrameMs = performance.now();
         this.renderOnce();
         this.ensureLoopRunning();
@@ -448,29 +589,160 @@ export class CathedralScene {
     this.renderOnce();
   }
 
+  public setChronicleOpen(open: boolean): void {
+    this.chronicleOpen = open;
+    if (open && !this.isMobile && !this.reducedMotion) {
+      this.ensureLoopRunning();
+    }
+  }
+
+  public setCameraView(mode: CameraViewMode): void {
+    this.cameraViewMode = mode;
+    this.cameraOverrideTriggered = true;
+    if (!this.world || this.visibleStones.length === 0) return;
+    const site = getConstructionSite(this.world, this.visibleStones);
+    const activeSide = (site.newestStone.position[0] < 0 ? -1 : 1) as -1 | 1;
+    const targets = computeCameraViewTargets(
+      mode,
+      site.newestStone.position,
+      site.activeBayZ,
+      activeSide,
+      this.isMobile,
+    );
+    this.camTargetPos.set(...targets.camTargetPos);
+    this.lookAtTarget.set(...targets.lookAtTarget);
+
+    if (this.reducedMotion) {
+      this.camPos.copy(this.camTargetPos);
+      this.lookAtPos.copy(this.lookAtTarget);
+      this.camVel.set(0, 0, 0);
+      this.lookAtVel.set(0, 0, 0);
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.lookAtPos);
+      this.renderOnce();
+      return;
+    }
+
+    this.ensureLoopRunning();
+  }
+
+  public setScrubTick(tick: number | null): void {
+    if (!this.world) return;
+    if (tick === null) {
+      this.scrubTick = null;
+      for (let i = 0; i < this.completedChunks.length; i++) {
+        const chunk = this.completedChunks[i]!;
+        chunk.count = this.completedChunkTicks[i]?.length ?? 0;
+      }
+      if (this.activeMesh) {
+        this.activeMesh.count = this.activeCount;
+      }
+      if (this.staticBoxMesh) this.staticBoxMesh.visible = true;
+      this.lancetGlowMesh.visible = true;
+      if (this.timberBoxMesh) this.timberBoxMesh.visible = true;
+      if (this.timberCylMesh) this.timberCylMesh.visible = true;
+      if (this.ironMesh) this.ironMesh.visible = true;
+      this.masonMesh.visible = true;
+      this.lanternCore.visible = true;
+      this.markShadowDirty();
+      this.renderOnce();
+      this.ensureLoopRunning();
+      return;
+    }
+
+    const clamped = Math.max(0, Math.min(this.world.count, Math.round(tick)));
+    this.scrubTick = clamped;
+    this.clearPendingArrivalsForScrub();
+    this.applyScrubTick(clamped);
+
+    const nowMs = performance.now();
+    if (nowMs - this.lastScrubShadowMs >= 150) {
+      this.lastScrubShadowMs = nowMs;
+      this.markShadowDirty();
+    }
+    this.renderOnce();
+  }
+
+  public flushScrubShadow(): void {
+    if (this.scrubTick === null) return;
+    this.lastScrubShadowMs = performance.now();
+    this.markShadowDirty();
+    this.renderOnce();
+  }
+
+  private clearPendingArrivalsForScrub(): void {
+    if (!this.activeMesh || !this.activePlacedAtAttr || this.arrivals.length === 0) {
+      this.arrivals = [];
+      this.hoistRope.visible = false;
+      this.dustMesh.visible = false;
+      return;
+    }
+    for (const a of this.arrivals) {
+      this.writeMatrix(this.activeMesh, a.instanceIndex, a.stone, 0);
+      this.activePlacedAtAttr.setX(a.instanceIndex, -1000);
+    }
+    this.arrivals = [];
+    this.hoistRope.visible = false;
+    this.dustMesh.visible = false;
+    this.activeMesh.instanceMatrix.needsUpdate = true;
+    this.activePlacedAtAttr.needsUpdate = true;
+  }
+
+  private applyScrubTick(tick: number): void {
+    for (let i = 0; i < this.completedChunks.length; i++) {
+      const chunk = this.completedChunks[i]!;
+      const ticks = this.completedChunkTicks[i] ?? [];
+      chunk.count = upperBound(ticks, tick);
+    }
+    if (this.activeMesh) {
+      this.activeMesh.count = upperBound(this.activeTicks, tick);
+    }
+
+    const hasFourBays = tick >= 4 * CATHEDRAL.STONES_PER_BAY;
+    const hasFirstBay = tick >= CATHEDRAL.STONES_PER_BAY;
+    const hasActiveBayProps = tick >= (this.world?.seed.initialCount ?? 0);
+
+    if (this.staticBoxMesh) this.staticBoxMesh.visible = hasFourBays;
+    this.lancetGlowMesh.visible = hasFirstBay;
+    if (this.timberBoxMesh) this.timberBoxMesh.visible = hasActiveBayProps;
+    if (this.timberCylMesh) this.timberCylMesh.visible = hasActiveBayProps;
+    if (this.ironMesh) this.ironMesh.visible = hasActiveBayProps;
+    this.masonMesh.visible = hasActiveBayProps;
+    this.lanternCore.visible = hasActiveBayProps;
+  }
+
   public appendLiveStone(stone: Stone, updatedWorld: WorldState): void {
     this.world = updatedWorld;
     this.visibleStones.push(stone);
 
     const activeBay = updatedWorld.cursor.bay;
+    const isScrubbing = this.scrubTick !== null;
+
     if (stone.bay !== this.lastActiveBay) {
       this.rebuildAllGeometry(updatedWorld, false);
     } else if (this.activeMesh && this.activeCount < this.activeCapacity) {
       const idx = this.activeCount;
       this.activeCount += 1;
-      this.activeMesh.count = this.activeCount;
+      this.activeTicks.push(stone.tick);
       this.activeJitterAttr!.setX(idx, stone.material.variant);
       this.activeCourseYAttr!.setX(idx, stone.material.courseY);
       this.activeJitterAttr!.needsUpdate = true;
       this.activeCourseYAttr!.needsUpdate = true;
 
-      if (this.reducedMotion) {
+      if (isScrubbing || this.reducedMotion) {
         this.writeMatrix(this.activeMesh, idx, stone, 0);
         this.activePlacedAtAttr!.setX(idx, -1000);
         this.activePlacedAtAttr!.needsUpdate = true;
         this.activeMesh.instanceMatrix.needsUpdate = true;
+        if (!isScrubbing && this.reducedMotion && !this.proofLocked) {
+          this.onAudioEventCb?.("contact");
+        }
       } else {
         this.queueArrival(idx, stone, this.localElapsedS);
+      }
+
+      if (!isScrubbing) {
+        this.activeMesh.count = this.activeCount;
       }
       this.updateSiteProps(updatedWorld, false);
     } else {
@@ -480,6 +752,13 @@ export class CathedralScene {
     if (activeBay !== this.lastActiveBay) {
       this.lastActiveBay = activeBay;
     }
+
+    if (this.scrubTick !== null) {
+      this.applyScrubTick(this.scrubTick);
+      this.renderOnce();
+      return;
+    }
+
     this.markShadowDirty();
     this.ensureLoopRunning();
   }
@@ -490,6 +769,8 @@ export class CathedralScene {
       chunk.geometry.dispose();
     }
     this.completedChunks = [];
+    this.completedChunkTicks = [];
+    this.activeTicks = [];
     this.arrivals = [];
 
     const activeBay = world.cursor.bay;
@@ -498,7 +779,7 @@ export class CathedralScene {
 
     for (const s of this.visibleStones) {
       if (s.bay < activeBay) {
-        const chunkIdx = Math.floor((s.bay - 1) / BAYS_PER_CHUNK);
+        const chunkIdx = Math.floor((s.bay - 1) / this.baysPerChunk);
         const list = chunkMap.get(chunkIdx);
         if (list) list.push(s);
         else chunkMap.set(chunkIdx, [s]);
@@ -507,7 +788,7 @@ export class CathedralScene {
       }
     }
 
-    // Build 8-bay completed chunks
+    // Build completed chunks (32 bays/chunk on mobile, 8 on desktop)
     for (const stones of chunkMap.values()) {
       const geo = new THREE.BoxGeometry(1, 1, 1);
       const jitter = new Float32Array(stones.length);
@@ -522,8 +803,10 @@ export class CathedralScene {
       mesh.receiveShadow = !this.isMobile;
       mesh.frustumCulled = false;
 
+      const ticks: number[] = new Array(stones.length);
       for (let i = 0; i < stones.length; i++) {
         const s = stones[i]!;
+        ticks[i] = s.tick;
         jitter[i] = s.material.variant;
         course[i] = s.material.courseY;
         this.writeMatrix(mesh, i, s, 0);
@@ -531,6 +814,7 @@ export class CathedralScene {
       mesh.instanceMatrix.needsUpdate = true;
       this.scene.add(mesh);
       this.completedChunks.push(mesh);
+      this.completedChunkTicks.push(ticks);
     }
 
     // Build active construction buffer
@@ -557,14 +841,16 @@ export class CathedralScene {
     this.activeCapacity = capacity;
     this.activeCount = activeBayStones.length;
     this.activeMesh.count = this.activeCount;
+    this.activeTicks = new Array(activeBayStones.length);
 
     for (let i = 0; i < activeBayStones.length; i++) {
       const s = activeBayStones[i]!;
+      this.activeTicks[i] = s.tick;
       this.activeJitterAttr.setX(i, s.material.variant);
       this.activeCourseYAttr.setX(i, s.material.courseY);
       const isNewest = i === activeBayStones.length - 1;
 
-      if (isInitialLoad && isNewest && !this.reducedMotion) {
+      if (isInitialLoad && isNewest && !this.reducedMotion && this.scrubTick === null) {
         // Guaranteed first placement (§2): hold +1.80m for 2.0s after world load, then lower
         this.queueArrival(i, s, 2.0);
       } else {
@@ -580,10 +866,17 @@ export class CathedralScene {
     this.scene.add(this.activeMesh);
 
     this.updateSiteProps(world, isInitialLoad);
+    if (this.scrubTick !== null) {
+      this.applyScrubTick(this.scrubTick);
+    }
   }
 
   private queueArrival(instanceIndex: number, stone: Stone, startLocalS: number): void {
     if (!this.activeMesh || !this.activePlacedAtAttr) return;
+    // Enforce arrivals.length <= 1 on mobile so hoistRope and dustMesh never overlap (>12 draw calls)
+    if (this.isMobile && this.arrivals.length > 0) {
+      this.snapAllArrivals();
+    }
     const serverPlaced = Date.parse(stone.placedAt) / 1000;
     const validServerPlaced = Number.isNaN(serverPlaced)
       ? this.getServerNowSeconds()
@@ -600,6 +893,7 @@ export class CathedralScene {
       stone,
       startLocalS,
       serverPlacedAtS: validServerPlaced,
+      hoistAudioTriggered: false,
       dustTriggered: false,
     });
     this.updateHoistRope(stone, ARRIVAL_DROP_M);
@@ -672,18 +966,16 @@ export class CathedralScene {
       this.lastPropsKey = propsKey;
     }
 
-    // Height-driven camera preset (§2)
-    const preset = getCameraPreset(newest.position[1], this.isMobile);
-    const camZ = activeZ + preset.standoff;
-    const focusX = newest.position[0] * (this.isMobile ? 0.42 : 0.28);
-    // Keep desktop floor-band pitch gentle enough that the Bay 04 doorway & mason stay above the 240px bottom scrim
-    const targetLookY =
-      !this.isMobile && preset.band === "floor" ? 3.55 : Math.max(4.4, preset.targetY + 0.4);
-    const initLookY =
-      !this.isMobile && preset.band === "floor" ? 3.45 : Math.max(4.1, preset.targetY + 0.1);
-
-    this.camTargetPos.set(-activeSide * (this.isMobile ? 0.35 : 0.65), preset.eyeY, camZ);
-    this.lookAtTarget.set(focusX, targetLookY, activeZ - 6.5);
+    // Camera targets honoring active CameraViewMode (§3.2)
+    const targets = computeCameraViewTargets(
+      this.cameraViewMode,
+      newest.position,
+      activeZ,
+      activeSide as -1 | 1,
+      this.isMobile,
+    );
+    this.camTargetPos.set(...targets.camTargetPos);
+    this.lookAtTarget.set(...targets.lookAtTarget);
 
     if (!this.cameraInitialized) {
       this.cameraInitialized = true;
@@ -691,8 +983,8 @@ export class CathedralScene {
         this.camPos.copy(this.camTargetPos);
         this.lookAtPos.copy(this.lookAtTarget);
       } else {
-        this.camPos.set(-activeSide * 0.95, preset.eyeY, camZ + 2.4);
-        this.lookAtPos.set(focusX * 0.75, initLookY, activeZ - 5.5);
+        this.camPos.set(...targets.initCamPos);
+        this.lookAtPos.set(...targets.initLookAtPos);
       }
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.lookAtPos);
@@ -706,8 +998,30 @@ export class CathedralScene {
       this.camera.lookAt(this.lookAtPos);
     }
 
+    if (this.sunbeamMotesMesh) {
+      this.updateSunbeamMotes(activeZ, this.localElapsedS);
+    }
+
     this.lastActiveBay = site.activeBay;
     this.lastActiveSide = activeSide;
+  }
+
+  private updateSunbeamMotes(activeZ: number, elapsedS: number): void {
+    if (!this.sunbeamMotesMesh) return;
+    const bayCenter = activeZ - 3.6;
+    for (let i = 0; i < this.sunbeamMotes.length; i++) {
+      const m = this.sunbeamMotes[i]!;
+      const t = elapsedS * m.speed + m.phase;
+      const dx = Math.sin(t) * 0.28;
+      const dy = Math.cos(t * 0.7) * 0.22;
+      const dz = Math.sin(t * 0.85 + 1.2) * 0.26;
+      this.tmpObj.position.set(m.base.x + dx, m.base.y + dy, bayCenter + m.base.z + dz);
+      this.tmpObj.quaternion.copy(this.camera.quaternion);
+      this.tmpObj.scale.set(m.scale, m.scale, m.scale);
+      this.tmpObj.updateMatrix();
+      this.sunbeamMotesMesh.setMatrixAt(i, this.tmpObj.matrix);
+    }
+    this.sunbeamMotesMesh.instanceMatrix.needsUpdate = true;
   }
 
   /**
@@ -1287,25 +1601,55 @@ export class CathedralScene {
 
   private spawnMortarDust(stone: Stone, nowLocalS: number): void {
     if (this.reducedMotion) return;
-    const count = 28;
+    if (this.isMobile && this.hoistRope.visible) {
+      this.dustMesh.visible = false;
+      return;
+    }
     const [sx, sy, sz] = stone.position;
     const baseY = sy - stone.size[1] * 0.48;
     this.dustMesh.visible = true;
 
-    for (let i = 0; i < count; i++) {
+    // Two-stage mortar settle (§4.1.3): 24 bed-joint puff motes + 16 fine settling silt motes
+    const puffCount = 24;
+    for (let i = 0; i < puffCount; i++) {
       const p = this.dustParticles[this.dustCursor]!;
       this.dustCursor = (this.dustCursor + 1) % DUST_POOL_SIZE;
-      const angle = (i / count) * Math.PI * 2 + (i % 3) * 0.2;
-      const speed = 0.25 + (i % 5) * 0.04;
+      const angle = (i / puffCount) * Math.PI * 2 + (i % 3) * 0.18;
+      const speed = 0.38 + ((i * 7) % 5) * 0.042;
       p.active = true;
       p.startLocalS = nowLocalS;
+      p.durationS = 2.5;
+      p.drag = 1.8;
+      p.gravityY = -0.22;
+      p.isSilt = false;
       p.origin.set(
-        sx + Math.cos(angle) * stone.size[0] * 0.42,
-        baseY,
-        sz + Math.sin(angle) * stone.size[2] * 0.42,
+        sx + Math.cos(angle) * stone.size[0] * 0.44,
+        baseY + 0.02,
+        sz + Math.sin(angle) * stone.size[2] * 0.44,
       );
-      p.velocity.set(Math.cos(angle) * speed, -0.14 - (i % 4) * 0.04, Math.sin(angle) * speed);
-      p.scale = 0.45 + (i % 4) * 0.18;
+      p.velocity.set(Math.cos(angle) * speed, 0.12, Math.sin(angle) * speed);
+      p.scale = 0.44 + (i % 4) * 0.06;
+    }
+
+    const siltCount = 16;
+    for (let i = 0; i < siltCount; i++) {
+      const p = this.dustParticles[this.dustCursor]!;
+      this.dustCursor = (this.dustCursor + 1) % DUST_POOL_SIZE;
+      const angle = (i / siltCount) * Math.PI * 2 + 0.25;
+      const speed = 0.12 + (i % 5) * 0.02;
+      p.active = true;
+      p.startLocalS = nowLocalS;
+      p.durationS = 3.0;
+      p.drag = 0.6;
+      p.gravityY = -0.05;
+      p.isSilt = true;
+      p.origin.set(
+        sx + Math.cos(angle) * stone.size[0] * 0.32,
+        baseY - 0.04,
+        sz + Math.sin(angle) * stone.size[2] * 0.32,
+      );
+      p.velocity.set(Math.cos(angle) * speed, -0.06 - (i % 3) * 0.015, Math.sin(angle) * speed);
+      p.scale = 0.22 + (i % 4) * 0.038;
     }
   }
 
@@ -1360,6 +1704,13 @@ export class CathedralScene {
           continue;
         }
 
+        if (!a.hoistAudioTriggered) {
+          a.hoistAudioTriggered = true;
+          if (!this.proofLocked && !this.reducedMotion && this.scrubTick === null) {
+            this.onAudioEventCb?.("hoist");
+          }
+        }
+
         let yOffset = 0;
         if (t < ARRIVAL_LOWER_S) {
           const p = easeInOutCubic(t / ARRIVAL_LOWER_S);
@@ -1380,6 +1731,9 @@ export class CathedralScene {
             this.lastContactServerS = contactStart;
             placedDirty = true;
             this.markShadowDirty();
+            if (!this.proofLocked && this.scrubTick === null) {
+              this.onAudioEventCb?.("contact");
+            }
           }
           const st = (t - ARRIVAL_CONTACT_S) / ARRIVAL_SEAT_S;
           yOffset = 0.012 * (1 - st) * Math.exp(-6 * st);
@@ -1392,6 +1746,9 @@ export class CathedralScene {
             this.lastContactServerS = contactStart;
             placedDirty = true;
             this.markShadowDirty();
+            if (!this.proofLocked && this.scrubTick === null) {
+              this.onAudioEventCb?.("contact");
+            }
           }
           yOffset = 0;
           this.arrivals.splice(i, 1);
@@ -1411,14 +1768,14 @@ export class CathedralScene {
       if (placedDirty) this.activePlacedAtAttr.needsUpdate = true;
     }
 
-    // 2. Mortar dust motes (2.50s dissolve)
+    // 2. Two-stage mortar dust motes (puff + settling silt)
     let dustDirty = false;
     let anyDustActive = false;
     for (let i = 0; i < DUST_POOL_SIZE; i++) {
       const p = this.dustParticles[i]!;
       if (!p.active) continue;
       const age = nowLocalS - p.startLocalS;
-      if (age >= DUST_DURATION_S) {
+      if (age >= p.durationS) {
         p.active = false;
         this.tmpObj.scale.set(0, 0, 0);
         this.tmpObj.updateMatrix();
@@ -1428,26 +1785,32 @@ export class CathedralScene {
       }
       anyDustActive = true;
       activeMotion = true;
-      const norm = age / DUST_DURATION_S;
-      const fade = 1 - norm;
+      const dragDist = (1 - Math.exp(-p.drag * age)) / p.drag;
+      const easeIn = Math.min(1, age / 0.15);
+      const outNorm = Math.max(0, (age - 0.15) / Math.max(0.1, p.durationS - 0.15));
+      const fade = easeIn * Math.pow(1 - outNorm, p.isSilt ? 3 : 1.4);
       this.tmpObj.position.set(
-        p.origin.x + p.velocity.x * age,
-        Math.max(0.08, p.origin.y + p.velocity.y * age),
-        p.origin.z + p.velocity.z * age,
+        p.origin.x + p.velocity.x * dragDist,
+        Math.max(0.08, p.origin.y + p.velocity.y * dragDist + 0.5 * p.gravityY * age * age),
+        p.origin.z + p.velocity.z * dragDist,
       );
       this.tmpObj.quaternion.copy(this.camera.quaternion);
-      const s = p.scale * (0.7 + norm * 1.1) * fade;
+      const s = p.scale * (p.isSilt ? 0.85 + outNorm * 0.45 : 0.75 + outNorm * 1.15) * fade;
       this.tmpObj.scale.set(s, s, s);
       this.tmpObj.updateMatrix();
       this.dustMesh.setMatrixAt(i, this.tmpObj.matrix);
       dustDirty = true;
     }
-    this.dustMesh.visible = anyDustActive;
+    this.dustMesh.visible = anyDustActive && !(this.isMobile && this.hoistRope.visible);
     if (dustDirty) this.dustMesh.instanceMatrix.needsUpdate = true;
 
-    // 3. Critically damped spring camera drift (§2: holds steady 0-5.21s, settles 5.21s-10s)
-    if (this.cameraInitialized && !this.reducedMotion && nowLocalS >= 5.21) {
-      const omega = 0.85;
+    // 3. Critically damped spring camera drift (§2: holds steady 0-5.21s; immediate on preset switch)
+    if (
+      this.cameraInitialized &&
+      !this.reducedMotion &&
+      (nowLocalS >= 5.21 || this.cameraOverrideTriggered)
+    ) {
+      const omega = this.cameraOverrideTriggered ? 1.4 : 0.85;
       const clampedDt = Math.min(dt, 0.05);
 
       const stepSpring = (
@@ -1480,6 +1843,15 @@ export class CathedralScene {
     const cool = Math.exp(-Math.max(0, serverNowS - this.lastContactServerS) / 3.2);
     if (cool >= 0.01) {
       activeMotion = true;
+    }
+
+    // 5. Desktop sunbeam dust motes: drift only while active or Chronicle open (0 fps idle preserved)
+    if (this.sunbeamMotesMesh && this.world && !this.reducedMotion && (activeMotion || this.chronicleOpen)) {
+      const activeZ = bayCenterZ(this.world.cursor.bay);
+      this.updateSunbeamMotes(activeZ, nowLocalS);
+      if (this.chronicleOpen) {
+        activeMotion = true;
+      }
     }
 
     return activeMotion;
