@@ -97,6 +97,8 @@ export interface ApiStatePayload {
   latest: LatestStoneSummary;
   /** Latest stone geometry so SSE clients can animate arrivals without re-fetching full ledger. */
   latestStone?: Stone;
+  /** Up to 10 newest stones (newest-first) for the Chronicle stone log. */
+  recent?: LatestStoneSummary[];
 }
 
 export type CameraBand = "floor" | "arcade" | "clerestory" | "spire";

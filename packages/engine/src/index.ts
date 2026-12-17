@@ -35,6 +35,7 @@ export {
   calculateHorizonYear,
   createSeededWorld,
   formatStoneId,
+  getRecentStones,
   tickWorld,
   toApiStatePayload,
   validateWorld,

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 export interface StoneMaterialHandle {
   material: THREE.MeshStandardMaterial;
@@ -390,7 +391,8 @@ export function createMasonSilhouetteMaterial(): THREE.MeshStandardMaterial {
 }
 
 /**
- * Sky dome shader blending zenith #0B0E14 into horizon mist #141820.
+ * Sky dome shader blending zenith #0B0E14 into horizon mist #141820 with a subtle
+ * cool-indigo / dusk horizon band behind the choir wall (-Z).
  */
 export function createSkyDome(): THREE.Mesh {
   const geo = new THREE.SphereGeometry(140, 20, 14);
@@ -411,9 +413,81 @@ export function createSkyDome(): THREE.Mesh {
         float h = clamp(vDir.y * 1.4, 0.0, 1.0);
         vec3 horizon = vec3(0.078, 0.094, 0.125); // #141820
         vec3 zenith = vec3(0.043, 0.055, 0.078);  // #0B0E14
-        gl_FragColor = vec4(mix(horizon, zenith, pow(h, 0.7)), 1.0);
+        vec3 sky = mix(horizon, zenith, pow(h, 0.7));
+
+        // Subtle cool-indigo & dusk band low on -Z behind the choir lancets
+        float choirFacing = 1.0 - smoothstep(-0.92, -0.2, vDir.z);
+        float lowBand = 1.0 - smoothstep(0.0, 0.42, abs(vDir.y - 0.08));
+        vec3 duskIndigo = vec3(0.141, 0.196, 0.290); // #24324A
+        vec3 duskSill = vec3(0.306, 0.263, 0.227);   // #4E433A
+        float sillMix = 1.0 - smoothstep(0.0, 0.16, max(vDir.y, 0.0));
+        vec3 choirGlow = mix(duskIndigo, duskSill, sillMix * 0.55);
+        sky = mix(sky, choirGlow, choirFacing * lowBand * 0.52);
+
+        gl_FragColor = vec4(sky, 1.0);
       }
     `,
   });
   return new THREE.Mesh(geo, mat);
+}
+
+/**
+ * Single merged draw call (3 recessed gothic lancet quads, 6 triangles) spanning
+ * the openings between the far choir mullions at z = -1.05m.
+ */
+export function createLancetGlowMesh(): THREE.Mesh {
+  const openings: Array<[number, number]> = [
+    [-2.92, -1.38],
+    [-0.82, 0.82],
+    [1.38, 2.92],
+  ];
+  const minY = 4.2;
+  const maxY = 14.6;
+  const height = maxY - minY;
+  const centerY = (minY + maxY) * 0.5;
+  const parts: THREE.BufferGeometry[] = [];
+
+  for (const [x0, x1] of openings) {
+    const plane = new THREE.PlaneGeometry(x1 - x0, height, 1, 1);
+    plane.translate((x0 + x1) * 0.5, centerY, -1.05);
+    const nonIdx = plane.index ? plane.toNonIndexed() : plane;
+    if (nonIdx !== plane) plane.dispose();
+    parts.push(nonIdx);
+  }
+
+  const merged = mergeGeometries(parts, false);
+  for (const g of parts) g.dispose();
+  if (!merged) {
+    throw new Error("Failed to merge choir lancet glow quads");
+  }
+
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      varying vec2 vLancetUv;
+      void main() {
+        vLancetUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vLancetUv;
+      void main() {
+        // Vertical twilight gradient: #8E735B warm dusk sill -> #3A5078 cool slate-blue apex
+        vec3 sillCol = vec3(0.557, 0.451, 0.357);
+        vec3 upperCol = vec3(0.227, 0.314, 0.471);
+        vec3 col = mix(sillCol, upperCol, smoothstep(0.0, 0.82, vLancetUv.y));
+        // Soft gothic pointed-arch vignette near top & side mullions
+        float horizFade = smoothstep(0.0, 0.14, vLancetUv.x) * (1.0 - smoothstep(0.86, 1.0, vLancetUv.x));
+        float archTaper = 1.0 - smoothstep(0.68, 1.0, vLancetUv.y + abs(vLancetUv.x - 0.5) * 0.45);
+        float alpha = 0.42 * horizFade * archTaper;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+
+  return new THREE.Mesh(merged, mat);
 }
