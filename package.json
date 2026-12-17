@@ -8,8 +8,8 @@
     "dev:server": "pnpm --filter @cantenary/server dev",
     "build:server": "pnpm --filter @cantenary/server build",
     "build": "pnpm --filter @cantenary/engine build && pnpm --filter @cantenary/server build && pnpm --filter @cantenary/web build",
-    "typecheck": "pnpm -r typecheck",
-    "test": "pnpm --filter @cantenary/engine test && pnpm --filter @cantenary/server test && pnpm --filter @cantenary/web test",
+    "typecheck": "pnpm --filter @cantenary/engine build && pnpm --filter @cantenary/server typecheck && pnpm --filter @cantenary/web typecheck",
+    "test": "pnpm --filter @cantenary/engine build && pnpm --filter @cantenary/engine test && pnpm --filter @cantenary/server test && pnpm --filter @cantenary/web test",
     "tick": "pnpm --filter @cantenary/engine tick",
     "seed": "pnpm --filter @cantenary/engine seed"
   },
