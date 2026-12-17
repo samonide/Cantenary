@@ -120,7 +120,7 @@ export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialH
 
           // Vertical weathering streaks, damp pier base, & soot-darkened undersides
           float baseDamp = 1.0 - smoothstep(0.0, 2.9, vCourseY);
-          float underside = smoothstep(-0.08, -0.65, vWorldNorm.y);
+          float underside = 1.0 - smoothstep(-0.65, -0.08, vWorldNorm.y);
           float rainStreaks = smoothstep(0.28, 0.76, valueNoise2D(vec2(fuv.x * 7.5, vWorldPos.y * 1.1)));
           float weatherAmt = clamp(baseDamp * 0.56 + underside * 0.50 + rainStreaks * 0.38, 0.0, 0.88);
 
@@ -377,7 +377,7 @@ export function createMasonSilhouetteMaterial(): THREE.MeshStandardMaterial {
       float ndv = max(dot(nView, viewDir), 0.0);
       // Warm #E8C48E grazing rim weighted toward the sunlit/upper side so head, shoulders,
       // arms, torso, and legs show an unmistakable warm edge highlight without washing out the dark core.
-      float rimBand = smoothstep(0.76, 0.22, ndv);
+      float rimBand = 1.0 - smoothstep(0.22, 0.76, ndv);
       float sunBias = clamp(0.35 + max(nView.x, 0.0) * 0.72 + max(nView.y, 0.0) * 0.38, 0.30, 1.0);
       float fresnel = pow(rimBand, 1.15) * sunBias;
       // Linear sRGB #E8C48E = (0.807, 0.552, 0.270) boosted above the cream backdrop under ACESFilmic
