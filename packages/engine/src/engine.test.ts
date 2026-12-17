@@ -169,14 +169,14 @@ describe("Gothic construction grammar", () => {
     expect(atBoundary.cursor.bay).toBe(5);
     expect(atBoundary.latest.bay).toBe(5);
     expect(planStoneAtTick(atBoundary.count).bay).toBe(5);
-    expect(atBoundary.cursor.stepInBay).toBe(CATHEDRAL.STONES_PER_BAY - 1);
+    expect(atBoundary.cursor.stepInBay).toBe(0);
 
     const nextBayFirst = tickWorld(atBoundary, "2026-12-18T00:20:00Z");
     expect(nextBayFirst.count).toBe(CATHEDRAL.STONES_PER_BAY * 5 + 1);
     expect(nextBayFirst.cursor.bay).toBe(6);
     expect(nextBayFirst.latest.bay).toBe(6);
     expect(planStoneAtTick(nextBayFirst.count).bay).toBe(6);
-    expect(nextBayFirst.cursor.stepInBay).toBe(0);
+    expect(nextBayFirst.cursor.stepInBay).toBe(1);
   });
 });
 

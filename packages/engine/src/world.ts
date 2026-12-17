@@ -57,7 +57,7 @@ export function createSeededWorld(options: CreateWorldOptions = {}): WorldState 
   }
 
   const bay = Math.floor(Math.max(0, initialCount - 1) / CATHEDRAL.STONES_PER_BAY) + 1;
-  const stepInBay = Math.max(0, initialCount - 1) % CATHEDRAL.STONES_PER_BAY;
+  const stepInBay = initialCount % CATHEDRAL.STONES_PER_BAY;
   const latestPlan = planStoneAtTick(initialCount);
 
   return {
@@ -121,7 +121,7 @@ export function tickWorld(world: WorldState, timestamp?: string): WorldState {
   };
 
   const nextBay = Math.floor((nextCount - 1) / CATHEDRAL.STONES_PER_BAY) + 1;
-  const nextStepInBay = (nextCount - 1) % CATHEDRAL.STONES_PER_BAY;
+  const nextStepInBay = nextCount % CATHEDRAL.STONES_PER_BAY;
 
   return {
     meta: {
