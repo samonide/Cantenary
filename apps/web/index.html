@@ -9,21 +9,19 @@
       content="A gothic cathedral that builds itself stone by stone, and will not be finished in your lifetime."
     />
     <meta name="theme-color" content="#0B0E14" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500&family=IBM+Plex+Mono:wght@500&family=Instrument+Sans:wght@400&display=swap"
-      rel="stylesheet"
-    />
   </head>
   <body>
-    <main id="stage" aria-label="Cantenary gothic cathedral under continuous construction">
-      <div id="canvas-mount"></div>
+    <main id="stage">
+      <p id="sr-summary" class="sr-only">
+        Cantenary: a shared gothic limestone nave built stone by stone. Currently at 48,240 of
+        5,000,000 stones.
+      </p>
+
+      <div id="canvas-mount" aria-hidden="true"></div>
       <div id="fallback-mount" hidden></div>
 
-      <div class="hud-scrim hud-scrim-tl" aria-hidden="true"></div>
-      <div class="hud-scrim hud-scrim-bl" aria-hidden="true"></div>
-      <div class="hud-scrim hud-scrim-br" aria-hidden="true"></div>
+      <div class="edge-scrim edge-scrim-top" aria-hidden="true"></div>
+      <div class="edge-scrim edge-scrim-bottom" aria-hidden="true"></div>
 
       <header class="anchor anchor-tl">
         <h1 class="wordmark">CANTENARY</h1>
@@ -31,17 +29,21 @@
       </header>
 
       <div class="anchor-bottom-group">
-        <section class="anchor anchor-bl" aria-live="polite">
-          <div id="hud-latest" class="mono-primary">Loading stone ledger...</div>
-          <div id="hud-pacing" class="mono-secondary">1 stone / 5 min</div>
+        <section class="anchor anchor-bl">
+          <div id="hud-latest" class="mono-primary">
+            Latest stone · Bay 05 · Pier South · Ashlar #48,240
+          </div>
+          <div id="hud-pacing" class="mono-secondary">1 stone / 600s</div>
         </section>
 
-        <section class="anchor anchor-br" aria-live="polite">
+        <section class="anchor anchor-br">
           <div class="status-line mono-primary">
-            <span id="hud-dot" class="status-dot" data-state="reconnecting" aria-hidden="true"></span>
-            <span id="hud-total">0 stones</span>
+            <span id="hud-status" class="status-badge" role="status" aria-live="polite">
+              <span id="hud-dot" class="status-dot" data-state="reconnecting" aria-hidden="true"></span>
+              <span id="hud-status-text">Reconnecting</span>
+            </span>
             <span class="sep" aria-hidden="true">·</span>
-            <span id="hud-horizon">Est. 2194</span>
+            <span id="hud-total-horizon">48,240 / 5,000,000 stones · Est. 2120</span>
           </div>
         </section>
       </div>

@@ -13,18 +13,21 @@ export function loadWorld(filePath: string): WorldState {
 export function saveWorld(filePath: string, world: WorldState): void {
   validateWorld(world);
   mkdirSync(dirname(filePath), { recursive: true });
-  // Compact stone lines keep world/state.json readable in diffs and small over the wire.
   const header = JSON.stringify(
     {
       meta: world.meta,
-      tick: world.tick,
+      seed: world.seed,
+      count: world.count,
       prng: world.prng,
       cursor: world.cursor,
+      latest: world.latest,
     },
     null,
     2,
   );
-  const stoneLines = world.stones.map((s) => `    ${JSON.stringify(s)}`).join(",\n");
-  const content = `${header.slice(0, -2)},\n  "stones": [\n${stoneLines}\n  ]\n}\n`;
+  const stoneLines = world.committedStones.map((s) => `    ${JSON.stringify(s)}`).join(",\n");
+  const stonesBlock =
+    world.committedStones.length > 0 ? `[\n${stoneLines}\n  ]` : "[]";
+  const content = `${header.slice(0, -2)},\n  "committedStones": ${stonesBlock}\n}\n`;
   writeFileSync(filePath, content, "utf8");
 }

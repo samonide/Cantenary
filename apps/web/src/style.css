@@ -27,6 +27,18 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 #stage {
   position: relative;
   width: 100vw;
@@ -49,42 +61,36 @@ body {
   height: 100%;
 }
 
-/* Edge-only radial vignettes keeping corner typography >= 7:1 even over fresh #D6CEBE stone */
-.hud-scrim {
+/*
+ * Full-width edge gradient scrims (§5.1):
+ * #0B0E14 at 0.80 alpha core (>= 0.75 under all characters), fading to transparent over >= 200px.
+ */
+.edge-scrim {
   position: absolute;
-  width: 360px;
-  height: 200px;
+  left: 0;
+  right: 0;
+  height: 240px;
   pointer-events: none;
   z-index: 1;
 }
 
-.hud-scrim-tl {
+.edge-scrim-top {
   top: 0;
-  left: 0;
-  background: radial-gradient(
-    ellipse 180px 140px at 0% 0%,
-    rgba(11, 14, 20, 0.55) 0%,
-    transparent 100%
+  background: linear-gradient(
+    180deg,
+    rgba(11, 14, 20, 0.82) 0%,
+    rgba(11, 14, 20, 0.76) 36%,
+    rgba(11, 14, 20, 0) 100%
   );
 }
 
-.hud-scrim-bl {
+.edge-scrim-bottom {
   bottom: 0;
-  left: 0;
-  background: radial-gradient(
-    ellipse 220px 140px at 0% 100%,
-    rgba(11, 14, 20, 0.55) 0%,
-    transparent 100%
-  );
-}
-
-.hud-scrim-br {
-  bottom: 0;
-  right: 0;
-  background: radial-gradient(
-    ellipse 220px 140px at 100% 100%,
-    rgba(11, 14, 20, 0.55) 0%,
-    transparent 100%
+  background: linear-gradient(
+    0deg,
+    rgba(11, 14, 20, 0.82) 0%,
+    rgba(11, 14, 20, 0.76) 38%,
+    rgba(11, 14, 20, 0) 100%
   );
 }
 
@@ -102,7 +108,7 @@ body {
 
 .wordmark {
   margin: 0;
-  font-family: "Cinzel", Georgia, serif;
+  font-family: "Cinzel", Georgia, "Times New Roman", serif;
   font-weight: 500;
   font-size: 22px;
   line-height: 1.15;
@@ -113,7 +119,7 @@ body {
 
 .subtitle {
   margin: 4px 0 0;
-  font-family: "Instrument Sans", system-ui, sans-serif;
+  font-family: "Instrument Sans", system-ui, -apple-system, sans-serif;
   font-weight: 400;
   font-size: 13px;
   line-height: 1.35;
@@ -138,7 +144,7 @@ body {
 }
 
 .mono-primary {
-  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-weight: 500;
   font-size: 12px;
   line-height: 1.45;
@@ -147,9 +153,9 @@ body {
 }
 
 .mono-secondary {
-  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  font-weight: 500;
-  font-size: 11px;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 400;
+  font-size: 12px;
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
   color: var(--limestone);
@@ -159,24 +165,35 @@ body {
 .status-line {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .sep {
   color: var(--limestone);
 }
 
+/* Solid #7CC49A dot for Live (2.4s subtle opacity pulse 1.0 -> 0.55) */
 .status-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--live);
+  border: 1.5px solid var(--live);
   flex-shrink: 0;
-  animation: pulse-live 3.2s ease-in-out infinite;
+  animation: pulse-live 2.4s ease-in-out infinite;
 }
 
+/* Hollow 1.5px #E89B48 ring for Reconnecting (distinct shape + text, not color alone) */
 .status-dot[data-state="reconnecting"] {
-  background: var(--reconnecting);
+  background: transparent;
+  border: 1.5px solid var(--reconnecting);
   animation: none;
 }
 
@@ -186,12 +203,12 @@ body {
     opacity: 1;
   }
   50% {
-    opacity: 0.48;
+    opacity: 0.55;
   }
 }
 
 /* Mobile portrait: stack bottom-left and bottom-right vertically so readouts never collide */
-@media (max-width: 479px) {
+@media (max-width: 639px) {
   :root {
     --inset: 16px;
   }
@@ -200,9 +217,13 @@ body {
     font-size: 18px;
   }
 
+  .edge-scrim-bottom {
+    height: 260px;
+  }
+
   .anchor-bottom-group {
     top: auto;
-    right: auto;
+    right: 16px;
     bottom: calc(var(--inset) + env(safe-area-inset-bottom, 0px));
     left: calc(var(--inset) + env(safe-area-inset-left, 0px));
     display: flex;
@@ -214,10 +235,6 @@ body {
   .anchor-bl,
   .anchor-br {
     position: static;
-  }
-
-  .hud-scrim-br {
-    display: none;
   }
 }
 

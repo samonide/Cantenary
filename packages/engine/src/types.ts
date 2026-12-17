@@ -24,7 +24,9 @@ export interface Stone {
   tick: number;
   placedAt: string;
   bay: number;
+  pier: "North" | "South" | "Center";
   part: string;
+  type: string;
   kind: StoneKind;
   position: Vec3;
   size: Vec3;
@@ -38,28 +40,72 @@ export interface PrngState {
   state: number;
 }
 
+export interface SeedSpec {
+  algorithm: "mulberry32";
+  seed: number;
+  initialCount: number;
+}
+
 export interface GrammarCursor {
   /** 1-based bay currently receiving stones. */
   bay: number;
-  /** Zero-based index into the deterministic stone plan of the current bay. */
+  /** Zero-based index into the bay's stone counter (0 .. STONES_PER_BAY - 1). */
   stepInBay: number;
+}
+
+export interface LatestStoneSummary {
+  stoneId: string;
+  bay: number;
+  pier: string;
+  type: string;
+  placedAt: string;
 }
 
 export interface WorldMeta {
   name: string;
-  version: 1;
-  createdAt: string;
+  version: 2;
+  startedAt: string;
   updatedAt: string;
-  tickIntervalSeconds: number;
-  horizonYear: number;
+  pacingSeconds: number;
+  targetTotal: number;
+  demoPacing?: boolean;
 }
 
+/**
+ * Compact persisted world ledger (world/state.json).
+ * The 48,240 seeded stones are generated deterministically from `seed`;
+ * every post-seed commit is permanently appended to `committedStones`.
+ */
 export interface WorldState {
   meta: WorldMeta;
-  tick: number;
+  seed: SeedSpec;
+  count: number;
   prng: PrngState;
   cursor: GrammarCursor;
-  stones: Stone[];
+  latest: LatestStoneSummary;
+  committedStones: Stone[];
+}
+
+/** Public HTTP / SSE API contract (§4.2). */
+export interface ApiStatePayload {
+  count: number;
+  targetTotal: number;
+  pacingSeconds: number;
+  startedAt: string;
+  serverNow: string;
+  demoPacing?: boolean;
+  latest: LatestStoneSummary;
+  /** Latest stone geometry so SSE clients can animate arrivals without re-fetching full ledger. */
+  latestStone?: Stone;
+}
+
+export type CameraBand = "floor" | "arcade" | "clerestory" | "spire";
+
+export interface CameraPreset {
+  band: CameraBand;
+  eyeY: number;
+  targetY: number;
+  standoff: number;
 }
 
 export interface ConstructionSite {
@@ -68,5 +114,5 @@ export interface ConstructionSite {
   completedBays: number;
   activePart: string;
   lanternPosition: Vec3;
-  newestStone: Stone | null;
+  newestStone: Stone;
 }

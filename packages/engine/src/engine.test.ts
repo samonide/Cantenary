@@ -3,10 +3,27 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildBayPlan, getConstructionSite } from "./grammar.js";
+import {
+  buildBayPlan,
+  CATHEDRAL,
+  getCameraPreset,
+  getConstructionSite,
+  materializeVisibleStones,
+  planStoneAtTick,
+} from "./grammar.js";
 import { createPrngState, nextRandom } from "./prng.js";
 import { loadWorld, saveWorld } from "./storage.js";
-import { advanceWorld, createInitialWorld, tickWorld, validateWorld } from "./world.js";
+import { generateMilestoneSvg } from "./svg-fallback.js";
+import {
+  calculateHorizonYear,
+  createSeededWorld,
+  DEFAULT_INITIAL_COUNT,
+  DEFAULT_PACING_SECONDS,
+  DEFAULT_TARGET_TOTAL,
+  tickWorld,
+  toApiStatePayload,
+  validateWorld,
+} from "./world.js";
 
 const __dirname = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const REPO_WORLD_PATH = resolve(__dirname, "../../../world/state.json");
@@ -30,9 +47,61 @@ describe("PRNG determinism", () => {
     }
     expect(seqA).toEqual(seqB);
 
-    // Resuming from serialized JSON state continues identically
     const restored = JSON.parse(JSON.stringify(a));
     expect(nextRandom(a).value).toBe(nextRandom(restored).value);
+  });
+});
+
+describe("Honest horizon math (§4.1)", () => {
+  it("derives Est. 2120 from 48,240 / 5,000,000 stones at 1 stone / 600s", () => {
+    const horizon = calculateHorizonYear(
+      DEFAULT_INITIAL_COUNT,
+      DEFAULT_TARGET_TOTAL,
+      DEFAULT_PACING_SECONDS,
+      "2026-12-18T00:00:00Z",
+    );
+    expect(horizon).toBe(2120);
+  });
+
+  it("derives an honest shorter horizon when demo pacing (12s) is configured", () => {
+    const horizon = calculateHorizonYear(48_240, 5_000_000, 12, "2026-12-18T00:00:00Z");
+    // (4,951,760 * 12) / 31,536,000 = 1.88 years -> 2027
+    expect(horizon).toBe(2027);
+  });
+});
+
+describe("Height-driven camera presets (§2)", () => {
+  it("selects Floor, Arcade, Clerestory, and Spire presets with desktop and mobile standoffs", () => {
+    expect(getCameraPreset(2.5, false)).toEqual({
+      band: "floor",
+      eyeY: 1.65,
+      targetY: 3.1,
+      standoff: 7.5,
+    });
+    expect(getCameraPreset(2.5, true)).toEqual({
+      band: "floor",
+      eyeY: 1.65,
+      targetY: 3.1,
+      standoff: 11.5,
+    });
+    expect(getCameraPreset(7.5, false)).toEqual({
+      band: "arcade",
+      eyeY: 2.2,
+      targetY: 7.5,
+      standoff: 9.0,
+    });
+    expect(getCameraPreset(15.0, true)).toEqual({
+      band: "clerestory",
+      eyeY: 4.5,
+      targetY: 15.0,
+      standoff: 14.0,
+    });
+    expect(getCameraPreset(26.0, false)).toEqual({
+      band: "spire",
+      eyeY: 18.0,
+      targetY: 26.0,
+      standoff: 12.0,
+    });
   });
 });
 
@@ -79,72 +148,88 @@ describe("Gothic construction grammar", () => {
     expect(keystone!.position[1]).toBeGreaterThan(archStones[archStones.length - 1]!.position[1]);
   });
 
-  it("crosses bay boundaries seamlessly and never terminates", () => {
-    const bay1Len = buildBayPlan(1).length;
-    const base = createInitialWorld({ seed: 42, createdAt: "2026-01-01T00:00:00.000Z" });
-    const afterBay1 = advanceWorld(base, bay1Len, "2026-01-02T00:00:00.000Z");
+  it("maps 48,240 stones to 4 completed bays + active Bay 05 within mobile triangle budget", () => {
+    const world = createSeededWorld();
+    expect(world.count).toBe(48_240);
+    expect(world.latest.bay).toBe(5);
+    expect(world.latest.stoneId).toBe("S-048240");
 
-    expect(afterBay1.cursor.bay).toBe(2);
-    expect(afterBay1.cursor.stepInBay).toBe(0);
+    const visible = materializeVisibleStones(world);
+    // Each box is 12 tris; stay well under 80,000 mobile triangle ceiling
+    expect(visible.length * 12).toBeLessThan(80_000);
+    expect(visible[visible.length - 1]!.bay).toBe(5);
 
-    const firstBay2 = tickWorld(afterBay1, "2026-01-02T00:05:00.000Z");
-    expect(firstBay2.stones[firstBay2.stones.length - 1]!.bay).toBe(2);
-    expect(firstBay2.cursor.bay).toBe(2);
-    expect(firstBay2.cursor.stepInBay).toBe(1);
+    // Bay boundary transition at STONES_PER_BAY * 5
+    const bay5Last = planStoneAtTick(CATHEDRAL.STONES_PER_BAY * 5);
+    const bay6First = planStoneAtTick(CATHEDRAL.STONES_PER_BAY * 5 + 1);
+    expect(bay5Last.bay).toBe(5);
+    expect(bay6First.bay).toBe(6);
   });
 });
 
-describe("World persistence and determinism", () => {
+describe("Compact world persistence, API payload, and SVG fallback", () => {
   it("reproduces identical worlds across save/load boundaries", () => {
     const dir = mkdtempSync(join(tmpdir(), "cantenary-test-"));
     try {
       const worldPath = join(dir, "state.json");
-      const w1 = advanceWorld(
-        createInitialWorld({ seed: 1163, createdAt: "2026-12-17T00:00:00.000Z" }),
-        40,
-        "2026-12-17T04:00:00.000Z",
-      );
+      let w1 = createSeededWorld({
+        seed: 1163,
+        startedAt: "2026-12-17T00:00:00Z",
+        updatedAt: "2026-12-18T00:00:00Z",
+      });
+      w1 = tickWorld(w1, "2026-12-18T00:10:00Z");
       saveWorld(worldPath, w1);
 
       const loaded = loadWorld(worldPath);
       expect(loaded).toEqual(w1);
 
-      const tickedDirect = tickWorld(w1, "2026-12-17T04:05:00.000Z");
-      const tickedLoaded = tickWorld(loaded, "2026-12-17T04:05:00.000Z");
+      const tickedDirect = tickWorld(w1, "2026-12-18T00:20:00Z");
+      const tickedLoaded = tickWorld(loaded, "2026-12-18T00:20:00Z");
       expect(tickedLoaded).toEqual(tickedDirect);
-      expect(tickedLoaded.tick).toBe(41);
-      expect(tickedLoaded.stones[40]!.id).toBe("stone-000041");
+      expect(tickedLoaded.count).toBe(48_242);
+      expect(tickedLoaded.latest.stoneId).toBe("S-048242");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("rejects corrupted world state invariants", () => {
-    const valid = advanceWorld(
-      createInitialWorld({ seed: 7, createdAt: "2026-12-17T00:00:00.000Z" }),
-      5,
-      "2026-12-17T01:00:00.000Z",
-    );
-    expect(() => validateWorld(valid)).not.toThrow();
+  it("produces the exact §4.2 API state payload and milestone SVG", () => {
+    const world = createSeededWorld();
+    const payload = toApiStatePayload(world, "2026-12-18T00:10:00Z");
+    expect(payload).toMatchObject({
+      count: 48_240,
+      targetTotal: 5_000_000,
+      pacingSeconds: 600,
+      startedAt: "2026-12-17T00:00:00Z",
+      serverNow: "2026-12-18T00:10:00Z",
+      latest: {
+        stoneId: "S-048240",
+        bay: 5,
+      },
+    });
+    expect(payload.latestStone).toBeDefined();
 
-    expect(() => validateWorld({ ...valid, tick: 99 })).toThrow(/does not match tick/);
-
-    const badSize = structuredClone(valid);
-    badSize.stones[0]!.size[0] = 0;
-    expect(() => validateWorld(badSize)).toThrow(/Invalid size/);
-
-    const dupId = structuredClone(valid);
-    dupId.stones[1]!.id = dupId.stones[0]!.id;
-    expect(() => validateWorld(dupId)).toThrow(/Duplicate stone id/);
+    const svg = generateMilestoneSvg(world);
+    expect(svg).toContain("<svg");
+    expect(svg).toContain("Bay 05");
   });
 
-  it("validates the committed world/state.json and reports an active construction site", () => {
+  it("rejects corrupted world state invariants", () => {
+    const valid = tickWorld(createSeededWorld(), "2026-12-18T00:10:00Z");
+    expect(() => validateWorld(valid)).not.toThrow();
+    expect(() => validateWorld({ ...valid, count: 99 })).toThrow(/does not match/);
+
+    const badSize = structuredClone(valid);
+    badSize.committedStones[0]!.size[0] = 0;
+    expect(() => validateWorld(badSize)).toThrow(/Invalid size/);
+  });
+
+  it("validates the committed world/state.json and reports active Bay 05", () => {
     const world = loadWorld(REPO_WORLD_PATH);
-    expect(world.tick).toBeGreaterThan(1000);
+    expect(world.count).toBeGreaterThanOrEqual(48_240);
     const site = getConstructionSite(world);
-    expect(site.completedBays).toBeGreaterThanOrEqual(3);
-    expect(site.activeBay).toBe(4);
-    expect(site.newestStone).not.toBeNull();
-    expect(site.newestStone!.tick).toBe(world.tick);
+    expect(site.completedBays).toBeGreaterThanOrEqual(4);
+    expect(site.activeBay).toBe(5);
+    expect(site.newestStone.bay).toBe(5);
   });
 });

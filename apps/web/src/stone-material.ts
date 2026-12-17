@@ -2,17 +2,21 @@ import * as THREE from "three";
 
 export interface StoneMaterialHandle {
   material: THREE.MeshStandardMaterial;
-  setNow: (seconds: number) => void;
+  setNow: (serverSeconds: number) => void;
 }
 
 /**
- * Cheap procedural limestone shader injected into MeshStandardMaterial so it
- * retains Three.js soft shadows, directional sunbeam, hemisphere fill, point
- * lantern lighting, and exponential distance fog without external textures.
+ * Per-face 2D world-space procedural limestone shader (§3.2):
+ * - 2-octave 2D value noise on dominant face axes (cheaper than tri-planar, zero UV seams)
+ * - 1 micro-pitting sample (scale 18.0); skips normal perturbation on mobile
+ * - Vertical weathering toward #8E8677 near pier bases & undersides
+ * - ±6% per-instance aJitter
+ * - Distance-faded recessed mortar shading (#4A463E) to prevent subpixel shimmer
+ * - Fresh-stone exponential cooling exp(-max(0, uNow - aPlacedAt) / 3.2)
  */
-export function createProceduralStoneMaterial(): StoneMaterialHandle {
+export function createProceduralStoneMaterial(isMobile: boolean): StoneMaterialHandle {
   const uniforms = {
-    uNow: { value: 0 },
+    uNow: { value: Date.now() / 1000 },
   };
 
   const material = new THREE.MeshStandardMaterial({
@@ -24,118 +28,146 @@ export function createProceduralStoneMaterial(): StoneMaterialHandle {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uNow = uniforms.uNow;
 
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-        attribute float aJitter;
-        attribute float aPlacedAt;
-        attribute float aCourseY;
-        varying float vJitter;
-        varying float vPlacedAt;
-        varying float vCourseY;
-        varying vec3 vWorldPos;
-        varying vec3 vWorldNorm;`,
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        vJitter = aJitter;
-        vPlacedAt = aPlacedAt;
-        vCourseY = aCourseY;
-        vec4 stoneWp = vec4(transformed, 1.0);
-        vec3 stoneWn = objectNormal;
-        #ifdef USE_INSTANCING
-          stoneWp = instanceMatrix * stoneWp;
-          stoneWn = mat3(instanceMatrix) * stoneWn;
-        #endif
-        stoneWp = modelMatrix * stoneWp;
-        vWorldPos = stoneWp.xyz;
-        vWorldNorm = normalize(mat3(modelMatrix) * stoneWn);`,
-      );
+    const mobileDefine = isMobile ? "#define CANTENARY_MOBILE 1\n" : "";
 
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-        uniform float uNow;
-        varying float vJitter;
-        varying float vPlacedAt;
-        varying float vCourseY;
-        varying vec3 vWorldPos;
-        varying vec3 vWorldNorm;
+    shader.vertexShader =
+      mobileDefine +
+      shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          attribute float aJitter;
+          attribute float aPlacedAt;
+          attribute float aCourseY;
+          varying float vJitter;
+          varying float vPlacedAt;
+          varying float vCourseY;
+          varying vec3 vWorldPos;
+          varying vec3 vWorldNorm;
+          varying vec3 vLocalPos;`,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          vJitter = aJitter;
+          vPlacedAt = aPlacedAt;
+          vCourseY = aCourseY;
+          vLocalPos = position;
+          vec4 stoneWp = vec4(transformed, 1.0);
+          vec3 stoneWn = objectNormal;
+          #ifdef USE_INSTANCING
+            stoneWp = instanceMatrix * stoneWp;
+            stoneWn = mat3(instanceMatrix) * stoneWn;
+          #endif
+          stoneWp = modelMatrix * stoneWp;
+          vWorldPos = stoneWp.xyz;
+          vWorldNorm = normalize(mat3(modelMatrix) * stoneWn);`,
+        );
 
-        float hash31(vec3 p) {
-          p = fract(p * 0.1031);
-          p += dot(p, p.yzx + 33.33);
-          return fract((p.x + p.y) * p.z);
-        }
+    shader.fragmentShader =
+      mobileDefine +
+      shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          uniform float uNow;
+          varying float vJitter;
+          varying float vPlacedAt;
+          varying float vCourseY;
+          varying vec3 vWorldPos;
+          varying vec3 vWorldNorm;
+          varying vec3 vLocalPos;
 
-        float valueNoise3D(vec3 p) {
-          vec3 i = floor(p);
-          vec3 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
-          float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
-          float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
-          float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
-          float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
-          float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
-          float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
-          float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
-          float nx00 = mix(n000, n100, f.x);
-          float nx10 = mix(n010, n110, f.x);
-          float nx01 = mix(n001, n101, f.x);
-          float nx11 = mix(n011, n111, f.x);
-          float nxy0 = mix(nx00, nx10, f.y);
-          float nxy1 = mix(nx01, nx11, f.y);
-          return mix(nxy0, nxy1, f.z);
-        }`,
-      )
-      .replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
-        vec3 colBase = vec3(0.722, 0.690, 0.627);      // #B8B0A0 limestone base
-        vec3 colWeather = vec3(0.557, 0.525, 0.467);   // #8E8677 weathered shadow
-        vec3 colFresh = vec3(0.839, 0.808, 0.745);     // #D6CEBE fresh-cut highlight
+          float hash21(vec2 p) {
+            p = fract(p * vec2(123.34, 456.21));
+            p += dot(p, p + 45.32);
+            return fract(p.x * p.y);
+          }
 
-        // 3D world-space stone grain & micro-pitting (zero UV seams)
-        float coarse = valueNoise3D(vWorldPos * 1.75);
-        float microPit = valueNoise3D(vWorldPos * 18.0);
-        float grain = (coarse - 0.5) * 0.08 + (microPit - 0.5) * 0.055;
+          float valueNoise2D(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = hash21(i);
+            float b = hash21(i + vec2(1.0, 0.0));
+            float c = hash21(i + vec2(0.0, 1.0));
+            float d = hash21(i + vec2(1.0, 1.0));
+            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+          }
 
-        // Vertical weathering: damp lower pier courses & soot-darkened undersides
-        float baseDamp = 1.0 - smoothstep(0.0, 2.8, vCourseY);
-        float underside = smoothstep(-0.1, -0.7, vWorldNorm.y);
-        float streaks = valueNoise3D(vec3(vWorldPos.x * 3.5, vWorldPos.y * 0.45, vWorldPos.z * 3.5));
-        float weatherAmt = clamp(baseDamp * 0.58 + underside * 0.48 + streaks * 0.22, 0.0, 0.85);
+          vec2 faceWorldUV(vec3 wp, vec3 wn) {
+            vec3 an = abs(wn);
+            if (an.x >= an.y && an.x >= an.z) return wp.zy;
+            if (an.y >= an.x && an.y >= an.z) return wp.xz;
+            return wp.xy;
+          }`,
+        )
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+          vec3 colBase = vec3(0.722, 0.690, 0.627);      // #B8B0A0 limestone base
+          vec3 colWeather = vec3(0.557, 0.525, 0.467);   // #8E8677 weathered shadow
+          vec3 colFresh = vec3(0.839, 0.808, 0.745);     // #D6CEBE fresh-cut highlight
+          vec3 colMortar = vec3(0.290, 0.275, 0.243);    // #4A463E mortar seam
 
-        vec3 stoneCol = mix(colBase, colWeather, weatherAmt);
+          // Per-face 2D world-space 2-octave value noise + micro-pitting (scale 18.0)
+          vec2 fuv = faceWorldUV(vWorldPos, vWorldNorm);
+          float oct1 = valueNoise2D(fuv * 1.6);
+          float oct2 = valueNoise2D(fuv * 3.8);
+          float microPit = valueNoise2D(fuv * 18.0);
+          float grain = ((oct1 * 0.65 + oct2 * 0.35) - 0.5) * 0.09 + (microPit - 0.5) * 0.055;
 
-        // Per-instance ±6% tonal variation so adjacent ashlar blocks read individually
-        float jitterShift = (vJitter - 0.5) * 0.12;
-        stoneCol *= (1.0 + jitterShift + grain);
+          // Vertical weathering: damp lower pier courses & soot-darkened undersides
+          float baseDamp = 1.0 - smoothstep(0.0, 2.8, vCourseY);
+          float underside = smoothstep(-0.1, -0.7, vWorldNorm.y);
+          float streaks = valueNoise2D(vec2(fuv.x * 3.2, vWorldPos.y * 0.45));
+          float weatherAmt = clamp(baseDamp * 0.56 + underside * 0.46 + streaks * 0.2, 0.0, 0.84);
 
-        // Fresh-cut 8.0s cooling window
-        float coolT = clamp((uNow - vPlacedAt) / 8.0, 0.0, 1.0);
-        stoneCol = mix(colFresh, stoneCol, coolT);
+          vec3 stoneCol = mix(colBase, colWeather, weatherAmt);
 
-        diffuseColor.rgb *= stoneCol;`,
-      )
-      .replace(
-        "#include <emissivemap_fragment>",
-        `#include <emissivemap_fragment>
-        float freshRim = 1.0 - clamp((uNow - vPlacedAt) / 8.0, 0.0, 1.0);
-        totalEmissiveRadiance += vec3(0.910, 0.769, 0.557) * freshRim * freshRim * 0.22;`,
-      );
+          // Per-instance ±6% tonal variation
+          stoneCol *= (1.0 + (vJitter - 0.5) * 0.12 + grain);
+
+          // Distance-faded recessed mortar rim along block edges (prevents subpixel shimmer at >25m)
+          float camDist = length(cameraPosition - vWorldPos);
+          float mortarFade = 1.0 - smoothstep(14.0, 34.0, camDist);
+          vec3 edgeDist = vec3(0.5) - abs(vLocalPos);
+          float minEdge = min(min(edgeDist.x, edgeDist.y), edgeDist.z);
+          float mortarMask = (1.0 - smoothstep(0.015, 0.045, minEdge)) * mortarFade * 0.42;
+          stoneCol = mix(stoneCol, colMortar, mortarMask);
+
+          // Fresh-stone exponential cooling exp(-max(0, uNow - aPlacedAt) / 3.2)
+          float cool = exp(-max(0.0, uNow - vPlacedAt) / 3.2);
+          stoneCol = mix(stoneCol, colFresh, cool);
+
+          diffuseColor.rgb *= stoneCol;`,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+          #ifndef CANTENARY_MOBILE
+            vec2 puv = faceWorldUV(vWorldPos, vWorldNorm) * 18.0;
+            float p0 = valueNoise2D(puv);
+            float px = valueNoise2D(puv + vec2(0.15, 0.0)) - p0;
+            float py = valueNoise2D(puv + vec2(0.0, 0.15)) - p0;
+            normal = normalize(normal + vec3(px, py, 0.0) * 0.08);
+          #endif`,
+        )
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+          float freshCool = exp(-max(0.0, uNow - vPlacedAt) / 3.2);
+          totalEmissiveRadiance += vec3(0.910, 0.769, 0.557) * freshCool * 0.24;`,
+        );
   };
 
-  material.customProgramCacheKey = () => "cantenary-procedural-stone-v1";
+  material.customProgramCacheKey = () =>
+    isMobile ? "cantenary-stone-v1.1-mobile" : "cantenary-stone-v1.1-desktop";
 
   return {
     material,
-    setNow(seconds: number) {
-      uniforms.uNow.value = seconds;
+    setNow(serverSeconds: number) {
+      uniforms.uNow.value = serverSeconds;
     },
   };
 }
@@ -144,7 +176,7 @@ export function createProceduralStoneMaterial(): StoneMaterialHandle {
  * Sky dome shader blending zenith #0B0E14 into horizon mist #141820.
  */
 export function createSkyDome(): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(140, 24, 16);
+  const geo = new THREE.SphereGeometry(140, 20, 14);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,

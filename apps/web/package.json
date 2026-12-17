@@ -11,6 +11,9 @@
   },
   "dependencies": {
     "@cantenary/engine": "workspace:*",
+    "@fontsource/cinzel": "^5.2.5",
+    "@fontsource/ibm-plex-mono": "^5.2.5",
+    "@fontsource/instrument-sans": "^5.2.5",
     "three": "^0.175.0"
   },
   "devDependencies": {

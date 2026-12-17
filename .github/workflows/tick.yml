@@ -2,7 +2,7 @@ name: Cathedral Tick
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch:
     inputs:
       count:
@@ -54,8 +54,8 @@ jobs:
             echo "No changes to world/state.json"
             exit 0
           fi
-          TICK=$(node -e "const fs=require('fs'); console.log(JSON.parse(fs.readFileSync('world/state.json','utf8')).tick)")
+          COUNT=$(node -e "const fs=require('fs'); console.log(JSON.parse(fs.readFileSync('world/state.json','utf8')).count)")
           git add world/state.json
-          git commit -m "chore(world): place stone #${TICK}"
+          git commit -m "chore(world): place stone #${COUNT}"
           git pull --rebase origin main
           git push origin main

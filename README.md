@@ -3,41 +3,34 @@
 A gothic cathedral that builds itself stone by stone, and will not finish in your lifetime.
 
 - **Live:** https://samonide.github.io/Cantenary/
-- **World ledger:** `world/state.json` (committed on `main`, polled live by the renderer)
+- **World ledger:** `world/state.json` (compact deterministic seed of 48,240 stones + permanent post-seed commits; target 5,000,000 stones at 1 stone / 600s -> Est. 2120)
 - **MVP scope:** No visitor input, no accounts, no voting, no chisel marks.
 
 ## Architecture
 
-Cantenary is a two-package `pnpm` workspace:
+Cantenary is a three-package `pnpm` workspace:
 
-- **`packages/engine`** (`@cantenary/engine`): Pure TypeScript deterministic Gothic construction grammar and world-state engine. Generates bays bottom-up (plinths, compound piers, outer buttresses, longitudinal arcade & transverse pointed arches, flying buttress flyers, clerestory mullions, quadripartite diagonal vault ribs, pinnacles, and crossing spires every 3rd bay) using a Mulberry32 PRNG whose state is persisted inside `world/state.json`.
-- **`apps/web`** (`@cantenary/web`): Vite + TypeScript + Three.js WebGL2 renderer. Draws the cathedral with instanced ashlar blocks and a procedural limestone GLSL shader (3D world-space noise, micro-pitting, vertical weathering, per-instance tonal jitter, and 8-second fresh-stone cooling), timber centering and scaffolding, mortar dust motes, human + 2m surveyor's rod scale cue, critically damped camera drift toward the newest stone, and a 2D SVG elevation fallback when WebGL2 is unavailable.
-- **`world/state.json`**: Permanent shared world state containing metadata, tick counter, serialized PRNG state, grammar cursor, and every placed stone (`id`, `tick`, `placedAt`, `bay`, `part`, `kind`, `position`, `size`, `rotation`, `material`).
+- **`packages/engine`** (`@cantenary/engine`): Pure TypeScript deterministic Gothic construction grammar, Mulberry32 PRNG, compact seed + post-seed ledger (`world/state.json`), honest horizon math, height-driven camera presets (`Floor / Arcade / Clerestory / Spire`), API state payload builder, and static milestone `<svg>` elevation generator.
+- **`apps/server`** (`@cantenary/server`): Lightweight Node HTTP API serving `GET /api/state`, `GET /api/world`, `GET /api/stream` (SSE with `Last-Event-ID` resume), and `GET /api/fallback.svg`.
+- **`apps/web`** (`@cantenary/web`): Vite + TypeScript + Three.js r170+ WebGL2 renderer with self-hosted `@fontsource` fonts (`Cinzel`, `Instrument Sans`, `IBM Plex Mono`), 8-bay `InstancedMesh` chunks + active construction buffer, per-face 2D world-space limestone GLSL shader (`exp(-t / 3.2)` cooling), one cached 2048 directional shadow map (desktop only), timber scaffolding (`#8A6A4F`) with hoist rope, 1.75m mason + 2.0m rod + 2.1m doorway scale cues, render-on-demand when idle / 0 renders when hidden, SSE + exponential backoff polling fallback (`2s -> 4s -> 8s -> 15s`), and static milestone SVG fallback on WebGL context loss.
 
 ## Scripts
 
 ```bash
-pnpm install        # Install workspace dependencies
-pnpm dev            # Run local Vite dev server (reads local world/state.json)
-pnpm tick           # Advance world/state.json by 1 stone
+pnpm install            # Install workspace dependencies
+pnpm dev                # Run Vite dev server (reads local world/state.json)
+pnpm dev:server         # Run HTTP/SSE API server on http://127.0.0.1:8787
+pnpm tick               # Advance world/state.json by 1 stone
 pnpm tick -- --count 5  # Advance by N stones
-pnpm seed           # Regenerate the initial partial cathedral in world/state.json
-pnpm typecheck      # Typecheck engine and web app
-pnpm test           # Run Vitest determinism and invariant suite
-pnpm build          # Build @cantenary/engine and @cantenary/web
+pnpm seed               # Regenerate the 48,240-stone seeded world/state.json
+pnpm typecheck          # Typecheck engine, server, and web app
+pnpm test               # Run Vitest suites (engine + server)
+pnpm build              # Build engine, server, and web bundle
 ```
 
-## World State URL & Polling
+## Transport & Hosting
 
-In production, the frontend polls:
-
-```
-https://raw.githubusercontent.com/samonide/Cantenary/main/world/state.json
-```
-
-every 30 seconds with cache busting (`cache: "no-store"` plus a rolling query parameter). Override the source via `VITE_WORLD_URL` at build time or `?world=<url>` in the browser. In `pnpm dev`, Vite serves the local `world/state.json` directly.
-
-## Hosting & Automation
-
-- **`.github/workflows/tick.yml`**: Runs every 5 minutes (`*/5 * * * *`) and on `workflow_dispatch`. Executes `pnpm tick` and commits the updated `world/state.json` directly to `main` (`contents: write`).
-- **`.github/workflows/deploy.yml`**: Runs on pushes to `main` (ignoring `world/state.json`-only tick commits) and on `workflow_dispatch`. Runs `pnpm typecheck`, `pnpm test`, `pnpm build` with `VITE_BASE_PATH=/Cantenary/`, and deploys `apps/web/dist` to GitHub Pages.
+- **Static GitHub Pages (default):** `apps/web` polls `https://raw.githubusercontent.com/samonide/Cantenary/main/world/state.json` (with exponential backoff `2s -> 4s -> 8s -> 15s` on retry and same-origin `./world/state.json` fallback).
+- **Live SSE API (optional):** Set `VITE_API_BASE` or `?api=http://127.0.0.1:8787` to stream `GET /api/stream` (`Last-Event-ID` resume) with server clock sync (`clockOffset`) and automatic polling fallback to `GET /api/state`.
+- **`.github/workflows/tick.yml`**: Scheduled every 10 minutes (`*/10 * * * *`, matching `pacingSeconds: 600`) + `workflow_dispatch`. Runs `pnpm tick` and commits `world/state.json` to `main`.
+- **`.github/workflows/deploy.yml`**: Runs on pushes to `main` (ignoring `world/state.json`-only tick commits) + `workflow_dispatch`, verifies typecheck & tests, builds with `VITE_BASE_PATH=/Cantenary/`, and deploys to GitHub Pages.

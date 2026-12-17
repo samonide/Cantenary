@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter @cantenary/web dev",
-    "build": "pnpm --filter @cantenary/engine build && pnpm --filter @cantenary/web build",
+    "dev:server": "pnpm --filter @cantenary/server dev",
+    "build": "pnpm --filter @cantenary/engine build && pnpm --filter @cantenary/server build && pnpm --filter @cantenary/web build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm --filter @cantenary/engine test",
+    "test": "pnpm --filter @cantenary/engine test && pnpm --filter @cantenary/server test",
     "tick": "pnpm --filter @cantenary/engine tick",
     "seed": "pnpm --filter @cantenary/engine seed"
   },
