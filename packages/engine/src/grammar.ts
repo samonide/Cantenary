@@ -25,7 +25,7 @@ export const CATHEDRAL = {
   ARCADE_RISE: 3.6,
   BUTTRESS_COURSES: 34,
   /** Total structural + core masonry stones represented per full gothic bay. */
-  STONES_PER_BAY: 11_375,
+  STONES_PER_BAY: 11_480,
 } as const;
 
 export interface PlannedStone {
@@ -309,11 +309,20 @@ export function buildBayPlan(bay: number): PlannedStone[] {
     }
   }
 
-  // 7. Clerestory Wall & Lancet Mullions (bay >= 2)
+  // 7. Clerestory Wall Spandrels, Lancet Mullions & Aisle Dado Walls (bay >= 2)
   if (bay >= 2) {
+    // Arcade spandrel & triforium gallery band tying arcade arches into clerestory
+    for (let s = 0; s < 10; s++) {
+      const sz = prevZ + 0.65 + s * 0.65;
+      for (const side of [-1, 1] as const) {
+        const pier = side < 0 ? "North" : "South";
+        push(pier, `Triforium ${pier}`, "Ashlar", "clerestory", v3(side * NAVE_HALF_WIDTH, 10.65, sz), v3(0.62, ASHLAR_H, 0.62));
+      }
+    }
+
     const mullionZs = [midZ - 1.75, midZ, midZ + 1.75];
     for (let c = 0; c < 9; c++) {
-      const y = 10.95 + c * COURSE_STEP;
+      const y = 11.05 + c * COURSE_STEP;
       for (const side of [-1, 1] as const) {
         const pier = side < 0 ? "North" : "South";
         const px = side * NAVE_HALF_WIDTH;
@@ -327,6 +336,19 @@ export function buildBayPlan(bay: number): PlannedStone[] {
       for (const side of [-1, 1] as const) {
         const pier = side < 0 ? "North" : "South";
         push(pier, `Clerestory Cornice ${pier}`, "Ashlar", "clerestory", v3(side * NAVE_HALF_WIDTH, 14.32, cz), v3(0.68, ASHLAR_H, 0.62));
+      }
+    }
+
+    // Outer aisle limestone dado wall between buttresses so the nave reads as an enclosed cathedral
+    for (let c = 0; c < 8; c++) {
+      const y = c * COURSE_STEP + ASHLAR_H * 0.5;
+      for (const side of [-1, 1] as const) {
+        const pier = side < 0 ? "North" : "South";
+        const ax = side * (BUTTRESS_X - 0.15);
+        for (let s = 0; s < 5; s++) {
+          const az = prevZ + 1.2 + s * 1.2;
+          push(pier, `Aisle Wall ${pier}`, "Ashlar", "buttress", v3(ax, y, az), v3(0.42, ASHLAR_H, 1.16));
+        }
       }
     }
   }

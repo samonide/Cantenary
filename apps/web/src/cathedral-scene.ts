@@ -192,16 +192,19 @@ export class CathedralScene {
     const aspect = Math.max(this.container.clientWidth, 1) / Math.max(this.container.clientHeight, 1);
     this.camera = new THREE.PerspectiveCamera(this.computeVerticalFov(aspect), aspect, 0.15, 180);
 
-    // Physical lighting (§3.1)
+    // Physical lighting (§3.1) + cool twilight nave bounce so stone masses never crush to black
     const hemi = new THREE.HemisphereLight(0x4a5b78, 0x2a2722, 0.85);
     this.scene.add(hemi);
+
+    const twilightBounce = new THREE.AmbientLight(0x4a5b78, 0.55);
+    this.scene.add(twilightBounce);
 
     this.sunLight = new THREE.DirectionalLight(0xe8c48e, 3.2);
     this.sunLight.castShadow = !this.isMobile;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 90;
-    const shadowBound = 26;
+    this.sunLight.shadow.camera.far = 95;
+    const shadowBound = 28;
     this.sunLight.shadow.camera.left = -shadowBound;
     this.sunLight.shadow.camera.right = shadowBound;
     this.sunLight.shadow.camera.top = shadowBound;
@@ -211,7 +214,7 @@ export class CathedralScene {
     this.scene.add(this.sunLight.target);
 
     // Warm rim catching the 1.75m figure and #8A6A4F timber edges (§3.1)
-    this.rimLight = new THREE.DirectionalLight(0xe8c48e, 0.85);
+    this.rimLight = new THREE.DirectionalLight(0xe8c48e, 1.15);
     this.rimLight.castShadow = false;
     this.scene.add(this.rimLight);
     this.scene.add(this.rimLight.target);
@@ -229,16 +232,16 @@ export class CathedralScene {
 
     // Visible hoist rope above active stone (§2 & §6)
     this.hoistRope = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.022, 1, 6),
-      new THREE.MeshStandardMaterial({ color: 0xb8b0a0, roughness: 0.92 }),
+      new THREE.CylinderGeometry(0.028, 0.028, 1, 6),
+      new THREE.MeshStandardMaterial({ color: 0xd6cebe, roughness: 0.85 }),
     );
     this.hoistRope.visible = false;
     this.scene.add(this.hoistRope);
 
-    // Dressed stone nave floor
+    // Dressed stone flagstone nave floor
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x2a2722,
-      roughness: 0.94,
+      color: 0x3b3731,
+      roughness: 0.92,
       metalness: 0.02,
     });
     this.floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(160, 260), floorMat);
@@ -340,7 +343,38 @@ export class CathedralScene {
 
     this.rebuildAllGeometry(nextWorld, isInitialLoad);
     this.markShadowDirty();
+
+    const proofParam = new URLSearchParams(window.location.search).get("proofTime");
+    if (isInitialLoad && proofParam !== null) {
+      const targetS = Number.parseFloat(proofParam);
+      if (Number.isFinite(targetS) && targetS >= 0) {
+        this.seekProofTime(targetS);
+        return;
+      }
+    }
+
     this.ensureLoopRunning();
+  }
+
+  /**
+   * Deterministic non-mutating seek used by scripts/render-proof.mjs to capture
+   * exact Milestone 0 frames (t=0s hoist hold, t=4s mid-descent) without wall-clock drift.
+   */
+  public seekProofTime(targetSeconds: number): void {
+    this.stopLoop();
+    const stepDt = 1 / 60;
+    const steps = Math.max(1, Math.round(targetSeconds / stepDt));
+    this.localElapsedS = 0;
+    if (targetSeconds === 0) {
+      this.stepAnimations(0);
+    } else {
+      for (let i = 0; i < steps; i++) {
+        this.localElapsedS = (i + 1) * stepDt;
+        this.stepAnimations(stepDt);
+      }
+    }
+    this.markShadowDirty();
+    this.renderOnce();
   }
 
   public appendLiveStone(stone: Stone, updatedWorld: WorldState): void {
@@ -530,26 +564,26 @@ export class CathedralScene {
     const newest = site.newestStone;
     const activeSide = newest.position[0] < 0 ? -1 : 1;
 
-    // 18° low-angle sunbeam slashing across piers & clerestory
+    // 18° low-angle sunbeam shining diagonally from South/front onto North piers & vaulted nave
     const elevRad = THREE.MathUtils.degToRad(18);
     const sunDist = 42;
-    this.sunLight.position.set(-activeSide * 24, Math.sin(elevRad) * sunDist, activeZ - 14);
-    this.sunLight.target.position.set(0, 5, activeZ - 4);
+    this.sunLight.position.set(-activeSide * 22, Math.sin(elevRad) * sunDist, activeZ + 12);
+    this.sunLight.target.position.set(activeSide * 2, 4.5, activeZ - 10);
     this.sunLight.target.updateMatrixWorld();
 
-    // Warm rim light catching the 1.75m figure & timber scaffolding
-    this.rimLight.position.set(activeSide * 14, 9, activeZ + 6);
-    this.rimLight.target.position.set(activeSide * CATHEDRAL.NAVE_HALF_WIDTH, 2, activeZ - 6);
+    // Warm rim light catching the 1.75m figure & timber scaffolding edges
+    this.rimLight.position.set(activeSide * 10, 7, activeZ - 6);
+    this.rimLight.target.position.set(activeSide * CATHEDRAL.NAVE_HALF_WIDTH, 2.5, activeZ);
     this.rimLight.target.updateMatrixWorld();
 
-    // Mason's lantern anchored at active scaffold platform
+    // Mason's lantern anchored at active scaffold platform (facing the nave interior)
     this.lanternLight.position.set(
       site.lanternPosition[0],
       site.lanternPosition[1],
-      site.lanternPosition[2],
+      activeZ + 0.55,
     );
     this.lanternHousing.position.copy(this.lanternLight.position);
-    this.floorMesh.position.z = activeZ;
+    this.floorMesh.position.z = activeZ - 14;
 
     if (site.activeBay !== this.lastActiveBay || isInitialLoad) {
       this.rebuildMortarCores();
@@ -557,15 +591,15 @@ export class CathedralScene {
       this.rebuildScaleCues(Math.max(1, site.activeBay - 1), activeSide);
     }
 
-    // Height-driven camera preset (§2) positioned inside the completed nave so the
-    // previous bay's pointed arch, lit pier, 1.75m mason, 2.0m rod, and 2.1m doorway
-    // frame the active Bay scaffold & descending stone in both 1280x800 and 375x812.
+    // Height-driven camera preset (§2): stand on the nave floor at activeZ + standoff
+    // looking through the active Bay 05 scaffold & descending stone INTO the 4 completed
+    // vaulted bays (Bays 4 -> 3 -> 2 -> 1), filling the entire frame with gothic architecture.
     const preset = getCameraPreset(newest.position[1], this.isMobile);
-    const camZ = activeZ - preset.standoff - (this.isMobile ? 2.5 : 4.2);
-    const focusX = newest.position[0] * 0.52;
+    const camZ = activeZ + preset.standoff;
+    const focusX = newest.position[0] * (this.isMobile ? 0.42 : 0.28);
 
-    this.camTargetPos.set(-activeSide * 0.45, preset.eyeY, camZ);
-    this.lookAtTarget.set(focusX, Math.max(4.4, preset.targetY + 0.8), activeZ);
+    this.camTargetPos.set(-activeSide * (this.isMobile ? 0.35 : 0.65), preset.eyeY, camZ);
+    this.lookAtTarget.set(focusX, Math.max(4.4, preset.targetY + 0.4), activeZ - 6.5);
 
     if (!this.cameraInitialized) {
       this.cameraInitialized = true;
@@ -573,9 +607,9 @@ export class CathedralScene {
         this.camPos.copy(this.camTargetPos);
         this.lookAtPos.copy(this.lookAtTarget);
       } else {
-        // 0.0s-2.0s opening frame: slightly further back inside the vaulted nave
-        this.camPos.set(-activeSide * 0.65, preset.eyeY, camZ - 1.8);
-        this.lookAtPos.set(focusX * 0.88, Math.max(4.1, preset.targetY + 0.5), activeZ - 1.0);
+        // 0.0s-2.0s opening frame: slightly further back framing full nave perspective + all 4 scale cues
+        this.camPos.set(-activeSide * 0.95, preset.eyeY, camZ + 2.4);
+        this.lookAtPos.set(focusX * 0.75, Math.max(4.1, preset.targetY + 0.1), activeZ - 5.5);
       }
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.lookAtPos);
@@ -757,56 +791,67 @@ export class CathedralScene {
     const pierX = activeSide * CATHEDRAL.NAVE_HALF_WIDTH;
     const inward = -activeSide;
 
-    // 1. 1.75m mason silhouette + 2.0m rod directly in front of the lit pier face
-    const figX = pierX + inward * 1.05;
-    const figZ = pierZ + 0.55;
+    // 1. 1.75m dark-inked mason silhouette (#1B1E24) + 2.0m graduated rod directly in front
+    // of the sunlit Bay 04 ashlar pier so it reads at ~100px tall with 7.76:1 silhouette contrast
+    const figX = pierX + inward * 1.15;
+    const figZ = pierZ + 1.1;
     const inkMat = new THREE.MeshStandardMaterial({
       color: 0x1b1e24,
-      roughness: 0.9,
+      roughness: 0.88,
       metalness: 0.05,
     });
-    const rodTickMat = new THREE.MeshStandardMaterial({ color: 0xede8de, roughness: 0.7 });
+    const rodTickMat = new THREE.MeshStandardMaterial({
+      color: 0xede8de,
+      emissive: 0x3b3731,
+      roughness: 0.65,
+    });
 
-    const cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 1.44, 10), inkMat);
-    cloak.position.set(figX, 0.72, figZ);
+    // Articulated human silhouette (legs, torso/cloak, shoulders, head = 1.75m total)
+    const cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 1.38, 10), inkMat);
+    cloak.position.set(figX, 0.69, figZ);
     cloak.castShadow = !this.isMobile;
     this.scaleCueGroup.add(cloak);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), inkMat);
-    head.position.set(figX, 1.635, figZ); // top at 1.75m
+    const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.24), inkMat);
+    shoulders.position.set(figX, 1.38, figZ);
+    this.scaleCueGroup.add(shoulders);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 8), inkMat);
+    head.position.set(figX, 1.625, figZ); // top at 1.75m
     head.castShadow = !this.isMobile;
     this.scaleCueGroup.add(head);
 
-    const rodX = figX + inward * 0.36;
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 2.0, 6), inkMat);
+    const rodX = figX + inward * 0.42;
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 2.0, 6), inkMat);
     rod.position.set(rodX, 1.0, figZ);
     this.scaleCueGroup.add(rod);
 
     for (const h of [0.5, 1.0, 1.5, 1.96]) {
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.06, 6), rodTickMat);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 6), rodTickMat);
       band.position.set(rodX, h, figZ);
       this.scaleCueGroup.add(band);
     }
 
-    // 2. 2.1m x 1.0m architectural doorway framed beside the completed pier
-    const doorZ = pierZ + 1.55;
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0xb8b0a0, roughness: 0.88 });
+    // 2. 2.1m x 1.0m chamfered architectural doorway set clearly beside the Bay 04 pier
+    const doorX = pierX + inward * 1.15;
+    const doorZ = pierZ + 3.2;
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0xb8b0a0, roughness: 0.86 });
     const voidMat = new THREE.MeshBasicMaterial({ color: 0x0b0e14 });
 
-    const jambLeft = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.15, 0.24), frameMat);
-    jambLeft.position.set(pierX, 1.075, doorZ - 0.62);
+    const jambLeft = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.15, 0.28), frameMat);
+    jambLeft.position.set(doorX, 1.075, doorZ - 0.64);
     this.scaleCueGroup.add(jambLeft);
 
-    const jambRight = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.15, 0.24), frameMat);
-    jambRight.position.set(pierX, 1.075, doorZ + 0.62);
+    const jambRight = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.15, 0.28), frameMat);
+    jambRight.position.set(doorX, 1.075, doorZ + 0.64);
     this.scaleCueGroup.add(jambRight);
 
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.34, 1.48), frameMat);
-    lintel.position.set(pierX, 2.27, doorZ);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.36, 1.56), frameMat);
+    lintel.position.set(doorX, 2.28, doorZ);
     this.scaleCueGroup.add(lintel);
 
-    const opening = new THREE.Mesh(new THREE.BoxGeometry(0.38, 2.1, 1.0), voidMat);
-    opening.position.set(pierX, 1.05, doorZ);
+    const opening = new THREE.Mesh(new THREE.BoxGeometry(0.36, 2.1, 1.0), voidMat);
+    opening.position.set(doorX, 1.05, doorZ);
     this.scaleCueGroup.add(opening);
   }
 
