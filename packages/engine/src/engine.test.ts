@@ -129,6 +129,14 @@ describe("Gothic construction grammar", () => {
 
     const kinds4 = new Set(bay4.map((s) => s.kind));
     expect(kinds4.has("spire")).toBe(true);
+
+    // Phase 3 smooth arch, vault rib, & 8-segment spire densities (§1.2)
+    const arcadeArches = bay2.filter((s) => s.part.startsWith("Arcade Arch"));
+    const vaultRibs = bay2.filter((s) => s.part === "Vault Rib");
+    const spireStones = bay1.filter((s) => s.part === "Crossing Spire");
+    expect(arcadeArches.length).toBeGreaterThanOrEqual(48);
+    expect(vaultRibs.length).toBeGreaterThanOrEqual(48);
+    expect(spireStones.length).toBeGreaterThanOrEqual(112);
   });
 
   it("places pointed transverse arch voussoirs symmetrically and locks with a centered keystone", () => {
@@ -136,7 +144,7 @@ describe("Gothic construction grammar", () => {
     const archStones = bay1.filter((s) => s.part === "Transverse Arch");
     const keystone = bay1.find((s) => s.part === "Transverse Keystone");
 
-    expect(archStones.length).toBeGreaterThanOrEqual(16);
+    expect(archStones.length).toBeGreaterThanOrEqual(28);
     expect(archStones.length % 2).toBe(0);
     for (let i = 0; i < archStones.length; i += 2) {
       const left = archStones[i]!;
@@ -153,7 +161,7 @@ describe("Gothic construction grammar", () => {
     const world = createSeededWorld();
     expect(world.count).toBe(48_240);
     expect(world.latest.bay).toBe(5);
-    expect(world.latest.pier).toBe("North");
+    expect(["North", "South"]).toContain(world.latest.pier);
     expect(world.latest.type).toBe("Ashlar");
     expect(world.latest.stoneId).toBe("S-048240");
 

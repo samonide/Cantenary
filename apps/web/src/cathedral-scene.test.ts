@@ -1,11 +1,17 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import {
+  ARRIVAL_DROP_M,
+  ARRIVAL_HOVER_Y,
   computeCameraViewTargets,
+  computeCraneBeat,
   computeLanternFlicker,
   computeMasonPose,
   computeSitePropsKey,
+  shouldContinueAnimationLoop,
   upperBound,
 } from "./cathedral-scene.js";
+import { createBeveledAshlarGeometry } from "./stone-material.js";
 
 describe("CathedralScene intra-bay static props & mason orientation", () => {
   it("invalidates static props key when activeSide flips or lantern height changes within the same bay", () => {
@@ -62,7 +68,7 @@ describe("CathedralScene intra-bay static props & mason orientation", () => {
     expect(vaultDesktop.lookAtTarget).toEqual([0, 12.6, 24.6]);
   });
 
-  it("keeps lantern flicker strictly within ±3% and static under reducedMotion or proofLocked", () => {
+  it("keeps lantern flicker strictly within ±6% and static under reducedMotion or proofLocked", () => {
     expect(computeLanternFlicker(12.5, true, false)).toBe(1);
     expect(computeLanternFlicker(12.5, false, true)).toBe(1);
     expect(computeLanternFlicker(Number.NaN, false, false)).toBe(1);
@@ -70,12 +76,135 @@ describe("CathedralScene intra-bay static props & mason orientation", () => {
     const samples: number[] = [];
     for (let i = 0; i < 600; i++) {
       const f = computeLanternFlicker(i * 0.13, false, false);
-      expect(f).toBeGreaterThanOrEqual(0.97);
-      expect(f).toBeLessThanOrEqual(1.03);
+      expect(f).toBeGreaterThanOrEqual(0.94);
+      expect(f).toBeLessThanOrEqual(1.06);
       samples.push(f);
     }
     const min = Math.min(...samples);
     const max = Math.max(...samples);
-    expect(max - min).toBeGreaterThan(0.02);
+    expect(max - min).toBeGreaterThan(0.06);
+  });
+
+  it("builds a watertight 44-triangle beveled ashlar block with outward split face normals", () => {
+    const geo = createBeveledAshlarGeometry(0.045);
+    const pos = geo.getAttribute("position");
+    const norm = geo.getAttribute("normal");
+
+    expect(pos.count).toBe(44 * 3);
+    expect(norm.count).toBe(44 * 3);
+
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    const centroid = new THREE.Vector3();
+
+    for (let i = 0; i < pos.count; i += 3) {
+      a.fromBufferAttribute(pos, i);
+      b.fromBufferAttribute(pos, i + 1);
+      c.fromBufferAttribute(pos, i + 2);
+      for (const v of [a, b, c]) {
+        expect(Math.abs(v.x)).toBeLessThanOrEqual(0.50001);
+        expect(Math.abs(v.y)).toBeLessThanOrEqual(0.50001);
+        expect(Math.abs(v.z)).toBeLessThanOrEqual(0.50001);
+      }
+      n.fromBufferAttribute(norm, i);
+      expect(n.length()).toBeCloseTo(1, 4);
+      centroid.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+      expect(n.dot(centroid)).toBeGreaterThan(0);
+    }
+    geo.dispose();
+  });
+
+  it("solves all 5 crane choreography beats cleanly across hold, swing, lower, pause, gravity, and retract", () => {
+    const hold = computeCraneBeat(-0.5);
+    expect(hold.phase).toBe("hold");
+    expect(hold.yOffset).toBe(ARRIVAL_DROP_M);
+    expect(hold.tongOpenRad).toBe(0);
+    expect(hold.followsBoomTip).toBe(true);
+
+    const swing = computeCraneBeat(0.6);
+    expect(swing.phase).toBe("swing");
+    expect(swing.swingOffsetRad).toBeGreaterThan(0);
+    expect(swing.tongOpenRad).toBe(0);
+
+    // At t = 4.0s proofTime with startLocalS = 1.5 -> beat t = 2.5s (mid-lowering)
+    const lower = computeCraneBeat(2.5);
+    expect(lower.phase).toBe("lower");
+    expect(lower.swingOffsetRad).toBe(0);
+    expect(lower.yOffset).toBeGreaterThan(ARRIVAL_HOVER_Y);
+    expect(lower.yOffset).toBeLessThan(ARRIVAL_DROP_M);
+    expect(lower.followsBoomTip).toBe(false);
+
+    const pause = computeCraneBeat(3.48);
+    expect(pause.phase).toBe("pause");
+    expect(pause.yOffset).toBeCloseTo(ARRIVAL_HOVER_Y, 6);
+
+    const gravity = computeCraneBeat(3.59);
+    expect(gravity.phase).toBe("gravity");
+    expect(gravity.yOffset).toBeGreaterThan(0);
+    expect(gravity.yOffset).toBeLessThan(ARRIVAL_HOVER_Y);
+
+    // At t = 5.2s proofTime with startLocalS = 1.5 -> beat t = 3.7s (post-contact dust + tongs opening)
+    const retract = computeCraneBeat(3.7);
+    expect(retract.phase).toBe("retract");
+    expect(retract.yOffset).toBe(0);
+    expect(retract.tongOpenRad).toBeGreaterThan(0);
+    expect(retract.ropeRetractM).toBeGreaterThan(0);
+
+    const idle = computeCraneBeat(5.0);
+    expect(idle.phase).toBe("idle");
+    expect(idle.ropeRetractM).toBeCloseTo(0.95, 4);
+    expect(idle.tongOpenRad).toBeCloseTo(THREE.MathUtils.degToRad(18), 4);
+  });
+
+  it("keeps the animation loop running during scrub when a camera preset spring has not settled", () => {
+    expect(
+      shouldContinueAnimationLoop({
+        reducedMotion: false,
+        proofLocked: false,
+        isHidden: false,
+        scrubTick: 12000,
+        cameraSettled: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldContinueAnimationLoop({
+        reducedMotion: false,
+        proofLocked: false,
+        isHidden: false,
+        scrubTick: 12000,
+        cameraSettled: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldContinueAnimationLoop({
+        reducedMotion: true,
+        proofLocked: false,
+        isHidden: false,
+        scrubTick: null,
+        cameraSettled: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldContinueAnimationLoop({
+        reducedMotion: false,
+        proofLocked: true,
+        isHidden: false,
+        scrubTick: null,
+        cameraSettled: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldContinueAnimationLoop({
+        reducedMotion: false,
+        proofLocked: false,
+        isHidden: true,
+        scrubTick: null,
+        cameraSettled: false,
+      }),
+    ).toBe(false);
   });
 });
