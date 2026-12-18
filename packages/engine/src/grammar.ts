@@ -73,6 +73,13 @@ function buildPointedArchPoints(
   return points;
 }
 
+function computeArchChordLength(halfSpan: number, rise: number, voussoirsPerSide: number): number {
+  const c = (rise * rise - halfSpan * halfSpan) / (2 * halfSpan);
+  const r = halfSpan + c;
+  const maxTheta = Math.atan2(rise, c);
+  return round3((r * maxTheta / voussoirsPerSide) * 1.04);
+}
+
 export function bayCenterZ(bay: number): number {
   return round3((bay - 1) * CATHEDRAL.BAY_LENGTH);
 }
@@ -247,7 +254,9 @@ export function buildBayPlan(bay: number): PlannedStone[] {
   // 4. Longitudinal Arcade Pointed Arches (bay >= 2)
   if (bay >= 2) {
     const arcadeHalfSpan = CATHEDRAL.BAY_LENGTH / 2 - 0.58;
-    const arcadePoints = buildPointedArchPoints(arcadeHalfSpan, CATHEDRAL.ARCADE_RISE, 8);
+    const arcadeVoussoirs = 12;
+    const arcadePoints = buildPointedArchPoints(arcadeHalfSpan, CATHEDRAL.ARCADE_RISE, arcadeVoussoirs);
+    const arcadeChord = computeArchChordLength(arcadeHalfSpan, CATHEDRAL.ARCADE_RISE, arcadeVoussoirs);
     for (const pt of arcadePoints) {
       for (const side of [-1, 1] as const) {
         const pier = side < 0 ? "North" : "South";
@@ -255,7 +264,7 @@ export function buildBayPlan(bay: number): PlannedStone[] {
         const az = midZ + pt.u;
         const ay = CATHEDRAL.ARCADE_SPRING_Y + pt.v;
         if (pt.isKeystone) {
-          push(pier, `Arcade Keystone ${pier}`, "Keystone", "keystone", v3(px, ay, az), v3(0.84, 0.62, 0.58));
+          push(pier, `Arcade Keystone ${pier}`, "Keystone", "keystone", v3(px, ay, az), v3(0.68, 0.54, 0.48));
         } else {
           push(
             pier,
@@ -263,7 +272,7 @@ export function buildBayPlan(bay: number): PlannedStone[] {
             "Voussoir",
             "arch",
             v3(px, ay, az),
-            v3(0.76, 0.56, 0.82),
+            v3(0.58, 0.44, arcadeChord),
             v3(-pt.angle, 0, 0),
           );
         }
@@ -273,12 +282,14 @@ export function buildBayPlan(bay: number): PlannedStone[] {
 
   // 5. Transverse Nave Pointed Arch
   const transverseHalfSpan = NAVE_HALF_WIDTH - 0.45;
-  const transversePoints = buildPointedArchPoints(transverseHalfSpan, CATHEDRAL.TRANSVERSE_RISE, 10);
+  const transverseVoussoirs = 14;
+  const transversePoints = buildPointedArchPoints(transverseHalfSpan, CATHEDRAL.TRANSVERSE_RISE, transverseVoussoirs);
+  const transverseChord = computeArchChordLength(transverseHalfSpan, CATHEDRAL.TRANSVERSE_RISE, transverseVoussoirs);
   for (const pt of transversePoints) {
     const ax = pt.u;
     const ay = CATHEDRAL.PIER_SPRING_Y + pt.v;
     if (pt.isKeystone) {
-      push("Center", "Transverse Keystone", "Keystone", "keystone", v3(ax, ay, z), v3(0.62, 0.68, 0.78));
+      push("Center", "Transverse Keystone", "Keystone", "keystone", v3(ax, ay, z), v3(0.58, 0.62, 0.72));
     } else {
       const pier = ax < 0 ? "North" : "South";
       push(
@@ -287,7 +298,7 @@ export function buildBayPlan(bay: number): PlannedStone[] {
         "Voussoir",
         "arch",
         v3(ax, ay, z),
-        v3(0.92, 0.58, 0.68),
+        v3(transverseChord, 0.46, 0.64),
         v3(0, 0, pt.angle),
       );
     }
@@ -356,20 +367,22 @@ export function buildBayPlan(bay: number): PlannedStone[] {
   // 8. Quadripartite Diagonal Vault Ribs & Boss (bay >= 2)
   if (bay >= 2) {
     const ribHalfSpan = Math.hypot(NAVE_HALF_WIDTH - 0.5, CATHEDRAL.BAY_LENGTH / 2 - 0.4);
-    const ribPoints = buildPointedArchPoints(ribHalfSpan, 6.45, 9);
+    const ribVoussoirs = 12;
+    const ribPoints = buildPointedArchPoints(ribHalfSpan, 6.45, ribVoussoirs);
+    const ribChord = computeArchChordLength(ribHalfSpan, 6.45, ribVoussoirs);
     const diagYaw = Math.atan2(CATHEDRAL.BAY_LENGTH / 2 - 0.4, NAVE_HALF_WIDTH - 0.5);
 
     for (const pt of ribPoints) {
       if (pt.isKeystone) {
-        push("Center", "Vault Boss", "Keystone", "keystone", v3(0, CATHEDRAL.PIER_SPRING_Y + pt.v, midZ), v3(0.72, 0.52, 0.72));
+        push("Center", "Vault Boss", "Keystone", "keystone", v3(0, CATHEDRAL.PIER_SPRING_Y + pt.v, midZ), v3(0.64, 0.48, 0.64));
         continue;
       }
       const cosY = Math.cos(diagYaw);
       const sinY = Math.sin(diagYaw);
       const ay = CATHEDRAL.PIER_SPRING_Y + pt.v;
 
-      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ + pt.u * sinY), v3(1.06, 0.44, 0.42), v3(0, -diagYaw, pt.angle));
-      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ - pt.u * sinY), v3(1.06, 0.44, 0.42), v3(0, diagYaw, pt.angle));
+      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ + pt.u * sinY), v3(ribChord, 0.36, 0.36), v3(0, -diagYaw, pt.angle));
+      push("Center", "Vault Rib", "Rib", "vault", v3(pt.u * cosY, ay, midZ - pt.u * sinY), v3(ribChord, 0.36, 0.36), v3(0, diagYaw, pt.angle));
     }
   }
 
@@ -388,19 +401,21 @@ export function buildBayPlan(bay: number): PlannedStone[] {
     for (let ring = 0; ring < 18; ring++) {
       const y = 15.1 + ring * COURSE_STEP;
       const radius = Math.max(0.18, 1.35 * (1 - ring / 19));
-      const segments = ring > 13 ? 1 : 4;
+      const segments = ring > 14 ? 1 : 8;
       if (segments === 1) {
-        push("Center", "Spire Finial", "Spire", "spire", v3(0, y, z), v3(radius * 1.4, ASHLAR_H, radius * 1.4));
+        push("Center", "Spire Finial", "Spire", "spire", v3(0, y, z), v3(radius * 1.45, ASHLAR_H + 0.04, radius * 1.45));
       } else {
+        const segW = round3(Math.max(0.28, 2 * radius * Math.sin(Math.PI / segments) + 0.04));
+        const segD = round3(Math.max(0.24, 0.36 * (1 - ring / 26)));
         for (let s = 0; s < segments; s++) {
-          const a = (s / segments) * Math.PI * 2 + (ring % 2) * (Math.PI / 4);
+          const a = (s / segments) * Math.PI * 2 + (ring % 2) * (Math.PI / 8);
           push(
             "Center",
             "Crossing Spire",
             "Spire",
             "spire",
             v3(Math.cos(a) * radius, y, z + Math.sin(a) * radius),
-            v3(0.52, ASHLAR_H, 0.32),
+            v3(segW, ASHLAR_H + 0.04, segD),
             v3(0, -a + Math.PI / 2, 0),
           );
         }
