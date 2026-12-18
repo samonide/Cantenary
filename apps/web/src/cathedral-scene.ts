@@ -53,6 +53,22 @@ export function computeLanternFlicker(
   return 1 + wave * 0.06;
 }
 
+/** Determines whether the scene animation loop should keep running after the current frame. */
+export function shouldContinueAnimationLoop(state: {
+  reducedMotion: boolean;
+  proofLocked: boolean;
+  isHidden: boolean;
+  scrubTick: number | null;
+  cameraSettled: boolean;
+}): boolean {
+  return (
+    !state.reducedMotion &&
+    !state.proofLocked &&
+    !state.isHidden &&
+    (state.scrubTick === null || !state.cameraSettled)
+  );
+}
+
 /** Binary-search upper bound: count of elements in sorted `ticks` that are `<= targetTick`. */
 export function upperBound(sortedTicks: readonly number[], targetTick: number): number {
   let lo = 0;
@@ -2351,7 +2367,21 @@ export class CathedralScene {
         : 0.23 + 0.05 * Math.sin(nowLocalS * ((Math.PI * 2) / 3.6));
     this.seatGuide.setGlow(guideGlow);
 
-    return !this.reducedMotion && !this.proofLocked && !this.isHidden && this.scrubTick === null;
+    return shouldContinueAnimationLoop({
+      reducedMotion: this.reducedMotion,
+      proofLocked: this.proofLocked,
+      isHidden: this.isHidden,
+      scrubTick: this.scrubTick,
+      cameraSettled: this.isCameraSettled(),
+    });
+  }
+
+  private isCameraSettled(): boolean {
+    return (
+      !this.cameraInitialized ||
+      (this.camPos.distanceTo(this.camTargetPos) <= 0.005 &&
+        this.lookAtPos.distanceTo(this.lookAtTarget) <= 0.005)
+    );
   }
 
   private updateLanternWarmth(elapsedS: number): void {
@@ -2378,9 +2408,7 @@ export class CathedralScene {
       }
 
       // 24 fps ambient frame-gating when idle (§2.4): check BEFORE updating lastFrameMs
-      const cameraSettled =
-        this.camPos.distanceTo(this.camTargetPos) <= 0.005 &&
-        this.lookAtPos.distanceTo(this.lookAtTarget) <= 0.005;
+      const cameraSettled = this.isCameraSettled();
       const cool = Math.exp(-Math.max(0, this.getServerNowSeconds() - this.lastContactServerS) / 3.2);
       const isAmbientOnly =
         this.arrivals.length === 0 &&

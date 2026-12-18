@@ -8,6 +8,7 @@ import {
   computeLanternFlicker,
   computeMasonPose,
   computeSitePropsKey,
+  shouldContinueAnimationLoop,
   upperBound,
 } from "./cathedral-scene.js";
 import { createBeveledAshlarGeometry } from "./stone-material.js";
@@ -155,5 +156,55 @@ describe("CathedralScene intra-bay static props & mason orientation", () => {
     expect(idle.phase).toBe("idle");
     expect(idle.ropeRetractM).toBeCloseTo(0.95, 4);
     expect(idle.tongOpenRad).toBeCloseTo(THREE.MathUtils.degToRad(18), 4);
+  });
+
+  it("keeps the animation loop running during scrub when a camera preset spring has not settled", () => {
+    expect(
+      shouldContinueAnimationLoop({
+        reducedMotion: false,
+        proofLocked: false,
+        isHidden: false,
+        scrubTick: 12000,
+        cameraSettled: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldContinueAnimationLoop({
+        reducedMotion: false,
+        proofLocked: false,
+        isHidden: false,
+        scrubTick: 12000,
+        cameraSettled: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldContinueAnimationLoop({
+        reducedMotion: true,
+        proofLocked: false,
+        isHidden: false,
+        scrubTick: null,
+        cameraSettled: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldContinueAnimationLoop({
+        reducedMotion: false,
+        proofLocked: true,
+        isHidden: false,
+        scrubTick: null,
+        cameraSettled: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldContinueAnimationLoop({
+        reducedMotion: false,
+        proofLocked: false,
+        isHidden: true,
+        scrubTick: null,
+        cameraSettled: false,
+      }),
+    ).toBe(false);
   });
 });
