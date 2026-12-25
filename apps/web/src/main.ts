@@ -97,6 +97,15 @@ function show(updated: WorldState): void {
     text.textContent = lines[caption.id]!.text;
   }
   film?.setStones(updated.count, updated.meta.targetTotal, fractionalYear(now));
+  if (film) {
+    // the wall runs off to one side: the words go where there is clear snow, or else up in the sky
+    const [wall, open] = film.side > 0 ? ["right", "left"] : ["left", "right"];
+    for (const [id, side] of [["c-mason", wall], ["c-stone", open]] as const) {
+      const section = byId(id);
+      section.dataset.place = film.crowded ? `high-${open}` : `low-${side}`;
+      section.classList.toggle("on-snow", !film.crowded);
+    }
+  }
   saveVisit(updated.count);
   tick();
   if (!fallbackMount.hidden) showFallback();
@@ -139,7 +148,6 @@ const client = startWorldClient({
       latest: payload.latest,
       committedStones: stone ? [...world.committedStones, stone] : world.committedStones,
     });
-    film?.hoist();
   },
 });
 
@@ -150,8 +158,7 @@ try {
     container: canvasMount,
     onProgress: caption,
     onSound: (sound) => {
-      if (sound === "chisel") audio.triggerChisel();
-      else if (sound === "hoist") audio.triggerHoistDescent();
+      if (sound === "haul") audio.triggerHaul();
       else {
         audio.triggerStoneContact();
         audio.triggerBell();
@@ -184,6 +191,13 @@ window.addEventListener("resize", onScroll);
 window.addEventListener("keydown", (e) => {
   if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "m") toggleAudio();
 });
-document.addEventListener("visibilitychange", () => audio.setDocumentHidden(document.hidden));
+document.addEventListener("click", (e) => {
+  if (!(e.target as Element).closest("button")) film?.call();
+});
+const title = document.title;
+document.addEventListener("visibilitychange", () => {
+  audio.setDocumentHidden(document.hidden);
+  document.title = document.hidden ? "The dog noticed you left" : title;
+});
 window.setInterval(tick, 1000);
 window.setInterval(updateHome, 60_000);

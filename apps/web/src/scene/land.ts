@@ -205,6 +205,10 @@ export class Rooks {
   readonly root = new THREE.Group();
   private readonly birds: { root: THREE.Group; wings: THREE.Mesh[]; phase: number; radius: number; height: number }[] = [];
 
+  private fright = 0;
+  private hurry = 0;
+  private last = 0;
+
   constructor() {
     const random = seeded(44);
     const flat = (points: number[]) => {
@@ -223,13 +227,22 @@ export class Rooks {
     }
   }
 
+  /** Up they all go. */
+  startle(): void {
+    this.fright = 1;
+  }
+
   update(time: number): void {
+    const dt = Math.min(0.1, Math.max(0, time - this.last));
+    this.last = time;
+    this.fright *= Math.exp(-dt * 0.5);
+    this.hurry += dt * this.fright * 4;
     for (const b of this.birds) {
-      const a = b.phase + time * (3.4 / b.radius);
-      b.root.position.set(Math.cos(a) * b.radius * 1.3 + 6, b.height + Math.sin(time * 0.3 + b.phase) * 3, 2 + Math.sin(a) * b.radius);
+      const a = b.phase + (time + this.hurry) * (3.4 / b.radius);
+      b.root.position.set(Math.cos(a) * b.radius * 1.3 + 6, b.height + Math.sin(time * 0.3 + b.phase) * 3 + this.fright * (4 + b.phase), 2 + Math.sin(a) * b.radius);
       b.root.rotation.y = -a;
       // a few beats, then a glide
-      const beating = Math.sin(time * 0.7 + b.phase * 3) > -0.2 ? 1 : 0.12;
+      const beating = this.fright > 0.3 || Math.sin(time * 0.7 + b.phase * 3) > -0.2 ? 1 : 0.12;
       const flap = Math.sin(time * 11 + b.phase * 5) * 0.65 * beating + 0.12;
       b.wings[0]!.rotation.z = -flap;
       b.wings[1]!.rotation.z = flap;

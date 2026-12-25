@@ -9,9 +9,14 @@ A cathedral that gets one stone a day. You will not see it finished.
 ## What you see
 
 One unbroken camera shot, driven by scrolling: from a hill at dawn, through the west
-door and down the roofless nave to the one mason working where the walls run out, up to
+door and down the roofless nave, after the one mason, who drags in the stone of the day on a
+sledge and sets it, in a different wall each day, up to
 see how much is missing, down to the graves of the masons before, and out under your own sky.
 
+- The day's stone goes to a different wall each day, course upon course, and stays there
+  (`scene/site.ts`). From the second course up it is hauled up a ramp.
+- There is company: a dog that watches, a rook that rides on the lantern, a snowman in winter
+  (`scene/company.ts`). Tap the picture to call the dog.
 - Only what has been laid is drawn. The front moves with the ledger's count; early stones
   show most (`FACING_FIRST` in `scene/build-front.ts`), as dressed faces go up before cores and vaults.
 - The staged day ends at your real hour. The season is yours throughout (northern hemisphere).
@@ -59,3 +64,9 @@ writes `docs/screenshots/`.
 - **Live SSE API (optional):** Set `VITE_API_BASE` or `?api=http://127.0.0.1:8787` to stream `GET /api/stream` (`Last-Event-ID` resume) with server clock sync (`clockOffset`) and automatic polling fallback to `GET /api/state`.
 - **`.github/workflows/tick.yml`**: Scheduled daily (`0 6 * * *`, matching `pacingSeconds: 86400`) + `workflow_dispatch`. Runs `pnpm tick` and commits `world/state.json` to `main`.
 - **`.github/workflows/deploy.yml`**: Runs on pushes to `main` (ignoring `world/state.json`-only tick commits) + `workflow_dispatch`, verifies typecheck & tests, builds with `VITE_BASE_PATH=/Cantenary/`, and deploys to GitHub Pages.
+
+## Publishing
+
+Merging to `main` deploys GitHub Pages. <https://cantenary.surge.sh> is published by hand with
+`pnpm publish:surge` (needs a `surge login`). Both read the ledger from GitHub, so new stones
+appear without publishing again.

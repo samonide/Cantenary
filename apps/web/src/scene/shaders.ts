@@ -58,7 +58,7 @@ void main(){
   gl_FragColor=vec4(n*.5+.5,uKind); }`;
 
 export const LIGHT_FRAG = /* glsl */ `
-  in vec2 vU; uniform sampler2D tG,tD,tS,tF; uniform mat4 inv,vp,svp; uniform vec3 cam,sun,lamp; uniform float uAfar,uT,uFront,uSunI,uAmb,uSky,uLanI,uSnow,uNight; uniform vec3 uMan; uniform vec2 uSeed; uniform vec2 uTrail;
+  in vec2 vU; uniform sampler2D tG,tD,tS,tF; uniform mat4 inv,vp,svp; uniform vec3 cam,sun,lamp; uniform float uAfar,uT,uFront,uSunI,uAmb,uSky,uLanI,uSnow,uNight; uniform vec3 uMan,uLoad; uniform vec2 uSeed; uniform vec2 uTrail; uniform vec3 uWay[18]; uniform float uReach;
   ${ORDER_GLSL}
   float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
     return mix(mix(h1(i),h1(i+vec2(1,0)),f.x), mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x), f.y); }
@@ -136,6 +136,19 @@ export const LIGHT_FRAG = /* glsl */ `
         nb=normalize(n-vec3(gr.x,0,gr.y)*1.1*sn*(1.-smoothstep(.05,.4,fw)));
         nb=normalize(nb+(vec3(noise(p.xz*26.),1.,noise(p.xz*26.+9.))-vec3(.5,1.,.5))*.2*near_);
         alb=mix(alb,.9,sn);
+        /* tracks of the sledge, and the trodden snow between them */
+        float across=9.;
+        if(p.z>uTrail.x&&p.z<uTrail.y) across=abs(p.x-(1.6+1.2*sin(p.z*.047)));
+        else if(abs(p.z-uWay[17].y)<8.5&&abs(p.x)<15.) for(int i=0;i<17;i++){
+          vec2 a=uWay[i].xy, b=uWay[i+1].xy-a; float len=length(b), t=dot(p.xz-a,b)/(len*len);
+          if(t<-.02||t>1.02||uWay[i].z+t*len>uReach) continue;
+          across=min(across,length(p.xz-a-b*t)); }
+        if(across<1.){
+          float keep=(1.-smoothstep(.06,.3,fw))*(.3+.7*sn), r=abs(across-.44)+(noise(p.xz*5.)-.5)*.02;
+          float rut=1.-smoothstep(.035,.075,r), bank=(1.-smoothstep(.06,.13,r))*(1.-rut);
+          alb*=1.-rut*.42*keep+bank*.05*keep;
+          alb*=1.-(1.-smoothstep(.1,.4,across))*(.06+.16*smoothstep(.35,.7,noise(p.xz*4.5)))*keep;
+        }
         /* one line of footprints, going in */
         if(p.z>uTrail.x&&p.z<uTrail.y){
           float s=p.z/.74, side=mod(floor(s),2.)*2.-1.;
@@ -151,6 +164,7 @@ export const LIGHT_FRAG = /* glsl */ `
       if(!isGround&&!isMan) alb=mix(alb,.9,smoothstep(.55,.85,n.y)*smoothstep(.2,.5,fbm(p.xz*.9)+.16)*uSnow);
       if(isMan) alb= g.a<.08?1.: g.a<.18? .085+(noise(vec2(p.x+p.z,p.y)*38.)-.5)*.035 : tree? .11+(noise(p.xy*9.)-.5)*.05 : g.a<.29? .2+(noise(vec2((p.x+p.z)*26.,p.y*3.))-.5)*.16 : .38+(noise(p.xy*45.)-.5)*.08;
       if(tree) alb=mix(alb,.8,smoothstep(.2,.75,n.y)*smoothstep(.3,.6,noise(p.xz*1.3+p.y))*.8*uSnow);
+      if(abs(g.a-.65)<.02) alb=.88+(noise(p.xz*19.+p.y*13.)-.5)*.1;
       /* contact shadow */
       float occ=0.; float r0=h1(gl_FragCoord.xy+uSeed+7.)*6.283;
       if(dist<160.) for(int i=0;i<6;i++){ float fi=float(i), an=r0+fi*2.4, ra=(fi+1.)/6.*2.6;
@@ -162,6 +176,9 @@ export const LIGHT_FRAG = /* glsl */ `
         occ+=max(dot(n,v/(l+1e-4))-.18,0.)*smoothstep(4.,1.,l); }
       float ao=clamp(1.-occ/6.*2.1,0.,1.);
       if(isGround) ao*=1.-.55*smoothstep(.55,.05,length((p-uMan)*vec3(1.,2.5,1.)));
+      if(isGround){ vec2 q=p.xz-uLoad.xz; float sy=sin(uLoad.y), cy=cos(uLoad.y);
+        vec2 o=abs(vec2(q.x*cy-q.y*sy,q.x*sy+q.y*cy))-vec2(.42,.6);
+        ao*=1.-.6*smoothstep(.3,-.15,max(o.x,o.y)); }
       float lit=max(dot(nb,sun),0.); if(lit>.001) lit*=soft(p+n*.12+sun*.1);
       vec3 toL=lamp-p; float ld=length(toL);
       float lan=(max(dot(n,toL/ld),0.)*.8+.2)*1.9/(1.6+ld*ld*.17)*smoothstep(30.,8.,ld);
@@ -252,15 +269,17 @@ void main(){ float d=length(gl_PointCoord-.5); gl_FragColor=vec4(vec3(uTone),smo
  * point was last frame, and keeps that unless the new frame says it can no longer be so.
  */
 export const RESOLVE_FRAG = /* glsl */ `
-  in vec2 vU; uniform sampler2D tNew,tOld,tD; uniform mat4 inv,uWas; uniform vec2 uTexel,uJitter; uniform float uFresh;
+  in vec2 vU; uniform sampler2D tNew,tOld,tD,tG; uniform mat4 inv,uWas; uniform vec2 uTexel,uJitter; uniform float uFresh;
   float squash(float c){ return c/(1.+c); }
+  /* the mason, the sledge and its load: they move, and the past does not follow them */
+  bool moves(float kind){ return kind>.01&&kind<.27||abs(kind-.36)<.02||abs(kind-.905)<.008; }
   void main(){
     /* take the one sample nearest this pixel, and trust it by how near it is */
     vec2 u=vU+uJitter, at=(floor(u/uTexel)+.5)*uTexel, miss=(at-u)/uTexel; float now=squash(texture(tNew,at).r);
     float trust=exp(-dot(miss,miss)*5.);
-    float lo=now, hi=now, sum=now, sq=now*now, d=texture(tD,at).r;
+    float lo=now, hi=now, sum=now, sq=now*now, d=texture(tD,at).r, even=now*trust, share=trust; bool stirs=moves(texture(tG,at).a);
     for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue;
-      vec2 q=at+vec2(x,y)*uTexel; float c=squash(texture(tNew,q).r); lo=min(lo,c); hi=max(hi,c); sum+=c; sq+=c*c; d=min(d,texture(tD,q).r); }
+      vec2 q=at+vec2(x,y)*uTexel; float c=squash(texture(tNew,q).r); lo=min(lo,c); hi=max(hi,c); sum+=c; sq+=c*c; vec2 o=miss+vec2(x,y); float near=exp(-dot(o,o)*1.6); even+=c*near; share+=near; stirs=stirs||moves(texture(tG,q).a); d=min(d,texture(tD,q).r); }
     float mean=sum/9., dev=sqrt(max(sq/9.-mean*mean,0.));
     vec4 w=inv*vec4(u*2.-1.,d*2.-1.,1.); vec4 b=uWas*vec4(w.xyz/w.w,1.); vec2 was=b.xy/b.w*.5+.5;
     float old=squash(texture(tOld,was).r);
@@ -268,5 +287,6 @@ export const RESOLVE_FRAG = /* glsl */ `
     float moved=length((was-vU)/uTexel);
     float k=any(lessThan(was,vec2(0)))||any(greaterThan(was,vec2(1)))? 1. : max(uFresh,mix(.07,.16,clamp(moved*.25,0.,1.)));
     if(k<1.) k*=mix(trust*1.8,1.,clamp(moved*.2,0.,1.)*.6); else now=squash(texture(tNew,u).r);
+    if(stirs){ now=even/share; k=max(k,.3); }
     float c=mix(old,now,k); gl_FragColor=vec4(vec3(c/max(1.-c,1e-3)),1.);
   }`;

@@ -10,6 +10,7 @@
     "build": "pnpm --filter @cantenary/engine build && pnpm --filter @cantenary/server build && pnpm --filter @cantenary/web build",
     "typecheck": "pnpm --filter @cantenary/engine build && pnpm --filter @cantenary/server typecheck && pnpm --filter @cantenary/web typecheck",
     "test": "pnpm --filter @cantenary/engine build && pnpm --filter @cantenary/engine test && pnpm --filter @cantenary/server test && pnpm --filter @cantenary/web test",
+    "publish:surge": "VITE_BASE_PATH=/ pnpm build && pnpm dlx surge apps/web/dist cantenary.surge.sh",
     "tick": "pnpm --filter @cantenary/engine tick",
     "seed": "pnpm --filter @cantenary/engine seed"
   },

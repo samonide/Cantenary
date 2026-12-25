@@ -96,8 +96,8 @@ export class NaveAudioEngine {
     }
   }
 
-  /** Layer 2: Hoist pulley band-passed clicks (800-1150 Hz) + low timber creak (140 -> 95 Hz). */
-  public triggerHoistDescent(): void {
+  /** Layer 2: a loaded sledge: runners over dry snow, two pulls (520-700 Hz), and a low timber creak. */
+  public triggerHaul(): void {
     if (this.muted || this.documentHidden || !this.ctx || !this.dryBus || !this.shortNoiseBuffer) {
       return;
     }
@@ -105,23 +105,21 @@ export class NaveAudioEngine {
 
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const clickOffsets = [0.02, 0.24, 0.52, 0.84];
-    const clickFreqs = [840, 980, 1120, 910];
-
-    for (let i = 0; i < clickOffsets.length; i++) {
-      const start = now + clickOffsets[i]!;
+    for (const [offset, frequency] of [[0.02, 620], [0.68, 540]] as const) {
+      const start = now + offset;
       const src = ctx.createBufferSource();
       src.buffer = this.shortNoiseBuffer;
+      src.loop = true;
 
       const bp = ctx.createBiquadFilter();
       bp.type = "bandpass";
-      bp.frequency.setValueAtTime(clickFreqs[i]!, start);
-      bp.Q.setValueAtTime(6.0, start);
+      bp.frequency.setValueAtTime(frequency, start);
+      bp.Q.setValueAtTime(0.8, start);
 
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, start);
-      g.gain.exponentialRampToValueAtTime(0.065, start + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.03, start + 0.18);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + 0.58);
 
       src.connect(bp);
       bp.connect(g);
@@ -129,7 +127,7 @@ export class NaveAudioEngine {
       if (this.reverbSend) g.connect(this.reverbSend);
 
       src.start(start);
-      src.stop(start + 0.09);
+      src.stop(start + 0.6);
     }
 
     // Soft low triangle timber creak (140 Hz -> 95 Hz over 0.45s)
@@ -201,12 +199,6 @@ export class NaveAudioEngine {
     if (this.reverbSend) scrapeGain.connect(this.reverbSend);
     scrape.start(now);
     scrape.stop(now + 0.07);
-  }
-
-  /** A mallet on a chisel: three short, slightly detuned partials. */
-  public triggerChisel(): void {
-    const detune = 0.97 + Math.random() * 0.06;
-    this.ring([[1870, 0.03], [2710, 0.018], [4100, 0.009]], 0.22, "triangle", detune);
   }
 
   /** A far bell. */
