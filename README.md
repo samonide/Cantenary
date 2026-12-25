@@ -2,71 +2,88 @@
 
 A cathedral that gets one stone a day. You will not see it finished.
 
-- **Live:** https://samonide.github.io/Cantenary/
-- **Ledger:** `world/state.json`, towards 6,000,000 stones at 1 stone a day.
-- No visitor input, no accounts, and no preview of the finished building.
+[![A hooded mason drags one block of stone on a sledge through the snow, with a dog, a rook and a snowman looking on.](apps/web/public/preview.jpg)](https://cantenary.surge.sh)
+
+**[cantenary.surge.sh](https://cantenary.surge.sh)** · mirror on [GitHub Pages](https://samonide.github.io/Cantenary/)
+
+48,240 stones were up when the ledger opened in December 2026. It takes 6,000,000. At one a
+day that is about 16,000 years, so there is no preview of the finished building, no way to
+hurry it, and nothing to sign up for.
 
 ## What you see
 
-One unbroken camera shot, driven by scrolling: from a hill at dawn, through the west
-door and down the roofless nave, after the one mason, who drags in the stone of the day on a
-sledge and sets it, in a different wall each day, up to
-see how much is missing, down to the graves of the masons before, and out under your own sky.
+One unbroken camera shot, driven by scrolling. It starts on a hill at dawn, goes in at the west
+door and down the roofless nave, and catches up with the one mason, who is dragging in the
+day's stone on a sledge. Then it climbs to show how much is missing, comes down to the graves
+of the masons before, and ends in the snow under your own sky.
 
-- The day's stone goes to a different wall each day, course upon course, and stays there
-  (`scene/site.ts`). From the second course up it is hauled up a ramp.
-- There is company: a dog that watches, a rook that rides on the lantern, a snowman in winter
-  (`scene/company.ts`). Tap the picture to call the dog.
-- Only what has been laid is drawn. The front moves with the ledger's count; early stones
-  show most (`FACING_FIRST` in `scene/build-front.ts`), as dressed faces go up before cores and vaults.
-- The staged day ends at your real hour. The season is yours throughout (northern hemisphere).
-  `?hour=21&month=10` previews another.
-- The ticks on the right jump between chapters. The bell, or `M`, turns on sound.
-- Your browser remembers your last visit and tells you what was laid since.
+![The nave, with sledge tracks leading in](docs/screenshots/desktop-1280x800-nave.png)
 
-## Architecture
+- **One stone, a new place every day.** Eight walls take turns, so consecutive days are never in
+  the same one. Each goes up four courses, the higher ones by way of a ramp. Then work moves on
+  down the nave, and later comes back to thicken what is there. No place is used twice in 23 years.
+- **Company.** A dog that does not help, a rook that rides on the lantern, and a snowman in
+  winter. Stay until the stone is set. Tap the picture.
+- **Your own hour and season.** The day in the film gives way to your real time at the end. The
+  season is yours throughout, by the northern calendar.
+- **Your last visit.** The browser remembers it, and tells you what was laid since.
+- **Controls.** The ticks on the right jump between chapters. The bell, or `M`, turns on sound.
 
-- **`packages/engine`**: deterministic ledger, PRNG, horizon maths, still SVG fallback.
-- **`apps/server`**: optional HTTP and SSE API over the ledger.
-- **`apps/web`**: Vite, TypeScript and Three.js (WebGL2). `chronicle.ts` holds the
-  pure time rules, `story.ts` the words, `scene/journey.ts` the camera's path. The rest of
-  `scene/` is the renderer (G-buffer, cached sun shadow, third-resolution haze, light pass,
-  film print) with adaptive resolution and a 30 fps cap while the camera is still.
+To see another time, add `?hour=21&month=10` to the address.
 
-## Scripts
+## How it works
+
+Everything follows from one file, [`world/state.json`](world/state.json). A scheduled GitHub
+workflow adds a stone to it every day at 06:00 UTC, and the site reads it straight from GitHub.
+The same count always gives the same building.
+
+| Where | What |
+| --- | --- |
+| `packages/engine` | The ledger, its seeded randomness, the finishing date, and a still SVG for browsers without WebGL2 |
+| `apps/web` | The site: Vite, TypeScript and Three.js |
+| `apps/server` | Optional HTTP and SSE API over the ledger |
+
+Inside `apps/web/src`:
+
+| File | What |
+| --- | --- |
+| `story.ts` | The words, and when they show |
+| `chronicle.ts` | Masons, seasons and daylight |
+| `scene/journey.ts` | The camera's path |
+| `scene/site.ts` | Where each day's stone goes |
+| `scene/workshop.ts`, `mason.ts`, `company.ts` | The day's work, the mason, and the animals |
+| `scene/build-front.ts` | How far the building has got. Early stones show the most (`FACING_FIRST`), which is a choice made for looks |
+| `scene/film.ts`, `shaders.ts` | The renderer: G-buffer, cached sun shadow, haze, light, temporal smoothing and film print, at a resolution that adapts to the machine |
+
+## Running it
+
+Needs Node 22 and pnpm.
 
 ```bash
-pnpm install            # Install workspace dependencies
-pnpm dev                # Run Vite dev server (reads local world/state.json)
-pnpm dev:server         # Run HTTP/SSE API server on http://127.0.0.1:8787
-pnpm build:server       # Build @cantenary/server
-pnpm tick               # Advance world/state.json by 1 stone
-pnpm tick -- --count 5  # Advance by N stones
-pnpm seed               # Regenerate the 48,240-stone seeded world/state.json (discards placed stones)
-pnpm typecheck          # Typecheck engine, server, and web app
-pnpm test               # Run Vitest suites (engine + server)
-pnpm build              # Build engine, server, and web bundle
+pnpm install
+pnpm dev                # the site, reading the local world/state.json
+pnpm test               # engine, server and web
+pnpm typecheck
+pnpm build
 ```
 
-## Horizon
+Less often:
 
-`(6,000,000 - 48,276) stones x 1 day` is about 16,000 years.
+```bash
+pnpm tick               # lay one stone in the local ledger (-- --count 5 for more)
+pnpm seed               # start again at 48,240 stones; discards every stone laid since
+pnpm dev:server         # the API, on http://127.0.0.1:8787
+```
 
-## Browser check
+`pnpm build && node scripts/render-proof.mjs` opens the built site in headless Chromium, fails on
+any page or shader error or too many triangles, and retakes the pictures in `docs/screenshots/`.
 
-`pnpm build && node scripts/render-proof.mjs` loads the built site in headless
-Chromium, fails on any page or shader error, enforces the triangle budget and
-writes `docs/screenshots/`.
-
-## Transport & Hosting
-
-- **Static GitHub Pages (default):** `apps/web` polls `https://raw.githubusercontent.com/samonide/Cantenary/main/world/state.json` (with exponential backoff `2s -> 4s -> 8s -> 15s` on retry and same-origin `./world/state.json` fallback).
-- **Live SSE API (optional):** Set `VITE_API_BASE` or `?api=http://127.0.0.1:8787` to stream `GET /api/stream` (`Last-Event-ID` resume) with server clock sync (`clockOffset`) and automatic polling fallback to `GET /api/state`.
-- **`.github/workflows/tick.yml`**: Scheduled daily (`0 6 * * *`, matching `pacingSeconds: 86400`) + `workflow_dispatch`. Runs `pnpm tick` and commits `world/state.json` to `main`.
-- **`.github/workflows/deploy.yml`**: Runs on pushes to `main` (ignoring `world/state.json`-only tick commits) + `workflow_dispatch`, verifies typecheck & tests, builds with `VITE_BASE_PATH=/Cantenary/`, and deploys to GitHub Pages.
+To use the API instead of the file on GitHub, set `VITE_API_BASE` or add
+`?api=http://127.0.0.1:8787` to the address.
 
 ## Publishing
 
-Merging to `main` deploys GitHub Pages. <https://cantenary.surge.sh> is published by hand with
-`pnpm publish:surge` (needs a `surge login`). Both read the ledger from GitHub, so new stones
-appear without publishing again.
+- **GitHub Pages** deploys on every merge to `main`, once the tests and the render proof pass.
+- **cantenary.surge.sh** is published by hand with `pnpm publish:surge`, after a `surge login`.
+
+Neither needs publishing again for new stones.
