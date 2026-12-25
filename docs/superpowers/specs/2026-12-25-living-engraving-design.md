@@ -1,4 +1,4 @@
-# Cantenary: Living Engraving
+# Cantenary: Winter Photograph
 
 Status: draft, awaiting approval.
 
@@ -29,7 +29,7 @@ something far too big to finish.
 
 ## This fails if
 
-- It reads as a wireframe, a CAD viewer or a video game.
+- It reads as a technical drawing, a CAD viewer or a video game.
 - There is any accent colour.
 - The interface competes with the drawing.
 
@@ -41,14 +41,18 @@ something far too big to finish.
 
 ## Look
 
-- Bone-white ink on near-black paper, with paper grain. No other hues.
-- Form is shown by line and hatching, not by light-and-shade gradients or glow.
-  Line weight thins and fades with distance.
-- Built stone: outlined blocks with hatching that follows the surface.
-- Unbuilt stone: faint dotted outline of the finished cathedral.
-- The mason: one very small drawn figure with a lantern drawn as short strokes.
-  Never posed toward the viewer. No face.
-- A new stone is hoisted slowly, set, and its lines draw themselves in.
+Revised after the ink engraving mock was rejected as too stark: the goal is
+nostalgia, like an old photograph of a place you once knew.
+
+- One tone only: warm silver-sepia. No other hues.
+- Soft low winter light, shafts through the windows, haze that swallows the
+  distance. No drawn outlines or hatching on built stone.
+- Weathered stone with snow resting on it, falling snow, film grain, soft
+  focus at the edges, vignette.
+- Unbuilt parts: a very faint pencil-like trace in the haze.
+- The mason: a small hooded silhouette with a lantern. No face.
+- Type: an old book serif, few words.
+- Sound, off by default: wind and a far bell.
 
 ## Composition
 
@@ -87,11 +91,11 @@ something far too big to finish.
 
 | Approach | For | Against |
 |---|---|---|
-| **Living engraving (chosen)** | Monochrome is native, shows the unbuilt, simple shapes become style, light on phones | Line art needs care to avoid looking like a wireframe |
-| Black-and-white film (WebGPU) | Most spectacular when done well | Needs far better modelling, risk of today's look in grey, heavy on phones |
+| Living engraving (mocked, rejected as too stark) | Monochrome is native, shows the unbuilt, simple shapes become style, light on phones | Line art needs care to avoid looking like a wireframe |
+| **Old photograph (chosen), in WebGL2** | Most spectacular when done well | Needs far better modelling, risk of today's look in grey, heavy on phones |
 | Flat architect's drawing (2D) | Sharpest and simplest | Loses the sense of standing before something huge |
 
-The choice was delegated to me.
+The first choice was delegated to me; the second followed feedback on the mock.
 
 ## How
 
@@ -100,6 +104,7 @@ The choice was delegated to me.
 - Replace `cathedral-scene.ts`, `stone-material.ts`, `mason-geometry.ts`,
   `style.css`, the page markup and `svg-fallback.ts`. Replace the construction
   grammar in `grammar.ts` with the finite cathedral and its build order.
+- Shadow map plus ray-marched haze for the light, then a film-print pass.
 - Far and finished masonry is drawn as surfaces with joints; only stones near the
   build front are individual blocks. The ghost outline is static geometry.
 - Performance: at least 30 fps on a mid-range phone, nothing rendered while the
@@ -117,5 +122,5 @@ The choice was delegated to me.
 
 ## Left to the builder
 
-Exact line and hatching technique, paper grain, stone dimensions, proportions of
+Exact lighting and print treatment, stone dimensions, proportions of
 the cathedral, type choice, drift speed.
