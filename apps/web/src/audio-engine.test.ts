@@ -110,7 +110,7 @@ describe("NaveAudioEngine (§3.3)", () => {
     const engine = new NaveAudioEngine({ createContext: factory });
 
     expect(engine.isMuted()).toBe(true);
-    engine.triggerHoistDescent();
+    engine.triggerHaul();
     engine.triggerStoneContact();
     expect(factory).not.toHaveBeenCalled();
 
@@ -147,10 +147,10 @@ describe("NaveAudioEngine (§3.3)", () => {
     engine.setDocumentHidden(false);
     expect(mock.resume).toHaveBeenCalled();
 
-    engine.triggerHoistDescent();
+    engine.triggerHaul();
     engine.triggerStoneContact();
-    // 2 continuous sources (room, wind) + 4 hoist clicks + 1 contact scrape
-    expect(createdNodes.bufferSources).toBe(7);
+    // 2 continuous sources (room, wind) + 2 pulls of the sledge + 1 contact scrape
+    expect(createdNodes.bufferSources).toBe(5);
     expect(createdNodes.convolvers).toBe(1);
     engine.dispose();
   });

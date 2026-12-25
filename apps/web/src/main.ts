@@ -97,6 +97,11 @@ function show(updated: WorldState): void {
     text.textContent = lines[caption.id]!.text;
   }
   film?.setStones(updated.count, updated.meta.targetTotal, fractionalYear(now));
+  if (film) {
+    // the wall runs off to one side, and the words take the other
+    byId("c-stone").dataset.place = film.side > 0 ? "low-left" : "low-right";
+    byId("c-mason").dataset.place = film.side > 0 ? "low-right" : "low-left";
+  }
   saveVisit(updated.count);
   tick();
   if (!fallbackMount.hidden) showFallback();
@@ -139,7 +144,6 @@ const client = startWorldClient({
       latest: payload.latest,
       committedStones: stone ? [...world.committedStones, stone] : world.committedStones,
     });
-    film?.hoist();
   },
 });
 
@@ -150,8 +154,7 @@ try {
     container: canvasMount,
     onProgress: caption,
     onSound: (sound) => {
-      if (sound === "chisel") audio.triggerChisel();
-      else if (sound === "hoist") audio.triggerHoistDescent();
+      if (sound === "haul") audio.triggerHaul();
       else {
         audio.triggerStoneContact();
         audio.triggerBell();

@@ -5,6 +5,7 @@ import { buildCathedralSoup } from "./cathedral.js";
 import { begun, workAt } from "./film.js";
 import { shotAt } from "./journey.js";
 import { groundAt } from "./land.js";
+import { siteOf } from "./site.js";
 
 const { solid } = buildCathedralSoup();
 const front = createFrontMap(solid);
@@ -17,10 +18,10 @@ function standing(at: number): THREE.Mesh {
 
 describe("the shot", () => {
   // today, in a lifetime, and in a thousand years
-  it.each([48_276, 77_500, 413_000])("never passes through standing stone, at %i stones", (count) => {
+  it.each([48_273, 48_274, 48_275, 48_276, 48_277, 48_278, 48_279, 48_280, 77_500, 413_000])("never passes through standing stone, at %i stones", (count) => {
     const at = front(count / 6_000_000);
     const walls = standing(at);
-    const w = workAt(at);
+    const w = siteOf(count, workAt(at)).today;
     const ray = new THREE.Raycaster();
     let from = shotAt(0, w).eye;
     for (let p = 0.005; p <= 1; p += 0.005) {
@@ -35,9 +36,9 @@ describe("the shot", () => {
   });
 
   it("keeps above the ground and moves without jumps", () => {
-    let before = shotAt(0, -86).eye;
+    let before = shotAt(0, { side: -1, z: -86 }).eye;
     for (let p = 0.001; p <= 1; p += 0.001) {
-      const { eye } = shotAt(p, -86);
+      const { eye } = shotAt(p, { side: -1, z: -86 });
       expect(eye.y - groundAt(eye.x, eye.z)).toBeGreaterThan(1.2);
       expect(eye.distanceTo(before)).toBeLessThan(6);
       before = eye;

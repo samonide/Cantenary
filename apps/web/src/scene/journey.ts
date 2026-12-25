@@ -1,6 +1,7 @@
 /** The one shot: where the camera is, what it sees and what light it sees it in, by scroll. */
 import * as THREE from "three";
 import { groundAt } from "./land.js";
+import type { Site } from "./site.js";
 
 export interface Shot {
   eye: THREE.Vector3;
@@ -13,8 +14,8 @@ export interface Shot {
 
 type Key = [t: number, eye: [number, number, number], at: [number, number, number], hour: number, fov: number];
 
-/** `w` is where the mason works, metres down the nave (negative). */
-function keys(w: number): Key[] {
+/** The middle of the shot goes to wherever today's stone is being set. */
+function keys({ side: s, z: w }: Site): Key[] {
   const hill = groundAt(52, 205);
   const field = groundAt(-46, 168);
   return [
@@ -23,11 +24,11 @@ function keys(w: number): Key[] {
     [0.2, [4, 2, 62], [0, 13, 8], 9, 54],
     [0.28, [1.2, 1.9, 27], [0, 12, 6], 9.8, 58],
     [0.35, [0.4, 2, 6], [0, 7, -40], 10.6, 58],
-    [0.44, [-2.6, 1.9, -26], [6, 13, -52], 11.5, 56],
-    [0.53, [1.4, 1.8, w + 19], [-2.2, 2.2, w], 12.5, 48],
-    [0.6, [-1.9, 1.45, w + 8.4], [-3.3, 0.95, w + 0.2], 13, 33],
-    [0.67, [1.6, 1.6, w + 12.5], [-1.2, 3, w - 1], 13.8, 42],
-    [0.73, [3, 24, w + 22], [0, 1, w - 14], 14.6, 52],
+    [0.44, [-2.6, 1.9, -15], [6, 13, -41], 11.5, 56],
+    [0.53, [1.2 + s * 0.5, 1.8, w + 21], [1.2 + s * 1.5, 1.7, w], 12.5, 48],
+    [0.6, [s * 7.6, 1.45, w + 7.8], [s * 10.8, 1, w - 0.2], 13, 40],
+    [0.67, [s * 10.4, 1.7, w + 6.4], [s * 13.6, 1.25, w - 0.2], 13.8, 40],
+    [0.73, [s * 6, 20, w + 21], [s * 9, 0, w - 6], 14.6, 52],
     [0.8, [6, 92, w + 62], [0, 0, w - 34], 15.4, 52],
     [0.86, [74, 34, 52], [22, 6, -8], 16.4, 48],
     [0.91, [60.5, 2.1, 21], [35, 4.5, 1], 17.1, 50],
@@ -51,8 +52,8 @@ function curve(ks: Key[], i: number, t: number, read: (k: Key) => number): numbe
   return (2 * s3 - 3 * s2 + 1) * read(a) + (s3 - 2 * s2 + s) * h * slope(i) + (3 * s2 - 2 * s3) * read(b) + (s3 - s2) * h * slope(i + 1);
 }
 
-export function shotAt(progress: number, w: number): Shot {
-  const ks = keys(w);
+export function shotAt(progress: number, site: Site): Shot {
+  const ks = keys(site);
   const t = Math.min(1, Math.max(0, progress));
   let i = ks.findIndex((k, j) => j + 1 < ks.length && t <= ks[j + 1]![0]);
   if (i < 0) i = ks.length - 2;

@@ -1,293 +1,330 @@
-/** Banker, unfinished pier, scaffold, crane and the daily hoist. */
+/**
+ * The day's work: one stone dragged in on a sledge, pushed off onto the wall it belongs to, and
+ * the empty sledge dragged away again.
+ */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { seeded } from "./land.js";
 import { Mason, type Activity } from "./mason.js";
-import { lump, seeded } from "./land.js";
 import { KIND, beam, block, group, mesh, span } from "./parts.js";
+import { PITCH, SLOTS, WALL_X, Way, siteOf, stoneZ, type Site, type Wall } from "./site.js";
 
-export type WorkshopSound = "chisel" | "hoist" | "set";
+export type WorkshopSound = "haul" | "set";
 
-/** Where the mason stands to work, stops to rest by the lantern, and turns on the way to the wheel. */
-const BANKER = new THREE.Vector3(-5.2, 0, 0.55);
-const STAND_BACK = 0.18;
-const ASIDE = new THREE.Vector3(-5.55, 0, -0.2);
-const CORNER = new THREE.Vector3(-4.98, 0, -0.65);
-/** The block being dressed: it sits on the trestle, a little ahead of the mason. */
-export const BANKER_STONE = {
-  centre: new THREE.Vector3(BANKER.x + 0.98, 0.78, BANKER.z),
-  size: new THREE.Vector3(0.7, 0.55, 1.15),
-};
-const WINCH = new THREE.Vector3(2.7, 0, -0.6);
-const MAST_X = 3.1;
-const MAST_Z = -2.3;
-const TOP_Y = 4.3;
-const ASIDE_Y = 0.29 + 4 * 0.58;
-const slotX = (slot: number) => -1.66 + slot * 1.08;
+const STONE = { along: 0.95, high: 0.42, deep: 0.62 };
+/** The first course, and so the deck of the sledge: a stone slides from one to the other. */
+const BED = 0.36;
+const BED_HALF = 0.4;
+/** The sledge, about its middle: runners reach further back than the deck, to stand between. */
+const NOSE = 0.6;
+const TAIL = -0.75;
+const RUNNER = 0.44;
+const RIDE = NOSE - STONE.deep / 2;
+/** From the mason to the middle of the sledge when roped to it. */
+const ROPE = 1.95;
+/** From the stone's back to the feet of whoever is pushing it. */
+const ARM = 0.62;
 
-/** Seconds into a hoist at which each thing happens. */
-const WALKED = 4;
-const LIFTED = 10;
-const ACROSS = 12;
-const ASIDEED = 14;
-const LINGERED = 16;
-export const HOIST_SECONDS = 21;
+/* Distances short of the middle of the wall. */
+const MASON_STOPS = BED_HALF + 0.5;
+const SLEDGE_STOPS = MASON_STOPS + ROPE;
+const SLEDGE_TOUCHES = BED_HALF + NOSE;
+const FEET_LIMIT = SLEDGE_TOUCHES - RIDE + STONE.deep / 2 + 0.26;
+const PUSH_FROM = SLEDGE_STOPS - RIDE + STONE.deep / 2 + ARM;
 
-/** The quiet round between stones: carve, step aside to rest, look up. */
-const IDLE_ROUND = 78;
-const SIT_AT = 44;
-const RISE_AT = 56.5;
-const STEP = 1.5;
-function idleActivity(t: number): Activity {
-  const k = t % IDLE_ROUND;
-  if (k < SIT_AT) return "carving";
-  if (k < SIT_AT + STEP) return "walking";
-  if (k < RISE_AT) return "resting";
-  if (k < RISE_AT + STEP) return "walking";
-  if (k < 66) return "looking";
-  return "carving";
-}
+const SPEED = 0.82;
+const AWAY_SPEED = 0.95;
+const START_BACK = 36;
+const ROUND = 5.5;
+const PUSH = 8;
+const ADMIRE = 7;
 
 const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-const CHIPS = 40;
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export class Workshop {
   readonly root = new THREE.Group();
   readonly mason: Mason;
-  /** Lantern position, local to the workshop. */
-  readonly lantern = new THREE.Vector3(-6.55, 1.75, 1.35);
+  /** The lantern on the sledge. */
+  readonly lantern = new THREE.Vector3();
   /** Everything that moves, so it can be left out of the cached sun shadow. */
   readonly moving: THREE.Object3D[];
+  readonly stone: THREE.Mesh;
+  readonly sledge: THREE.Group;
+  site: Site = { side: 1, z: -40 };
+  way = new Way(this.site);
+  /** The furthest along the way the sledge has been: where its tracks end. */
+  reached = 0;
   onSound: (sound: WorkshopSound) => void = () => {};
 
-  private readonly slots: THREE.Mesh[];
-  private readonly load: THREE.Mesh;
-  private readonly rope: THREE.Mesh;
-  private readonly slings: THREE.Mesh[];
-  private readonly wheel: THREE.Group;
-  private readonly chips: THREE.Points;
-  private readonly chipVelocity = Array.from({ length: CHIPS }, () => new THREE.Vector3());
-  private count = 1;
+  private readonly walls = new THREE.Group();
+  private readonly ropes: THREE.Mesh[];
+  private readonly lamp: THREE.Group;
+  private readonly post: THREE.Group;
+  /** Seconds into the day's work. */
+  private at = 0;
   private clock = 0;
-  private hoistAt: number | null = null;
+  private progress = 0;
   private stage = "";
+  private from = 0;
 
   constructor() {
-    const fixed = group(this.root);
+    this.root.add(this.walls);
     this.mason = new Mason(this.root);
-    this.mason.root.position.copy(BANKER);
-    this.mason.root.rotation.y = Math.PI / 2;
-
-    // banker: the stone being dressed, on its trestle
-    mesh(fixed, block(1.15, 0.55, 0.7, 0.02), KIND.STONE, BANKER_STONE.centre.toArray(), [0, Math.PI / 2, 0]);
-    for (const a of [-0.45, 0.45]) {
-      for (const b of [-0.24, 0.24]) {
-        beam(fixed, [BANKER_STONE.centre.x + b * 1.2, 0, BANKER.z + a * 1.15], [BANKER_STONE.centre.x + b, 0.5, BANKER.z + a], 0.05);
-      }
+    this.stone = mesh(this.root, block(STONE.along, STONE.high, STONE.deep, 0.022), KIND.LOAD);
+    this.sledge = group(this.root);
+    for (const x of [-RUNNER, RUNNER]) {
+      const runner = [[TAIL - 0.12, 0.3], [TAIL, 0.1], [TAIL + 0.15, 0.045], [NOSE - 0.2, 0.045], [NOSE - 0.06, 0.12], [NOSE, 0.26]] as const;
+      runner.slice(1).forEach(([z, y], i) => beam(this.sledge, [x, runner[i]![1], runner[i]![0]], [x, y, z], 0.036));
+      beam(this.sledge, [x, 0.27, TAIL - 0.08], [x, 0.27, NOSE], 0.03);
+      for (const z of [-0.45, -0.02, 0.42]) beam(this.sledge, [x, 0.05, z], [x, 0.27, z], 0.028);
     }
-    // spoil: thick under the banker, thinning out
-    const random = seeded(9);
-    for (let i = 0; i < 70; i++) {
-      const a = random() * Math.PI * 2;
-      const r = random() ** 0.7 * 1.5;
-      const size = 0.018 + random() ** 5 * 0.08;
-      mesh(fixed, lump(size, random), KIND.STONE, [BANKER_STONE.centre.x + Math.cos(a) * r, size * 0.3, BANKER.z + 0.25 + Math.sin(a) * r * 0.8], [0, a, 0]);
+    for (let i = 0; i < 4; i++) {
+      mesh(this.sledge, new THREE.BoxGeometry(RUNNER * 2 + 0.1, 0.05, 0.14), KIND.WOOD, [0, BED - 0.03, NOSE - 0.09 - i * 0.155]);
     }
-
-    // the pier being raised
-    for (let course = 0; course < 4; course++) {
-      for (let i = 0; i < 4 - (course % 2); i++) {
-        mesh(fixed, block(1.06, 0.57, 0.95, 0.018), KIND.STONE, [-2.2 + i * 1.08 + (course % 2) * 0.54, 0.29 + course * 0.58, -3]);
-      }
-      // half blocks close the ends of every other course
-      if (course % 2) for (const x of [-2.47, 1.31]) mesh(fixed, block(0.52, 0.57, 0.95, 0.018), KIND.STONE, [x, 0.29 + course * 0.58, -3]);
-    }
-    this.slots = [0, 1, 2].map((i) => mesh(this.root, block(1.06, 0.57, 0.95, 0.018), KIND.STONE, [slotX(i), ASIDE_Y, -3]));
-
-    // scaffold and ladder
-    for (const x of [-2.9, -0.4, 1.7]) for (const z of [-3.75, -4.9]) beam(fixed, [x, 0, z], [x, 4.6, z], 0.07);
-    for (const y of [1.9, 3.6]) {
-      for (let i = 0; i < 4; i++) mesh(fixed, new THREE.BoxGeometry(4.9, 0.06, 0.25), KIND.WOOD, [-0.6, y, -3.85 - i * 0.29]);
-      beam(fixed, [-3, y - 0.1, -3.75], [1.8, y - 0.1, -3.75], 0.05);
-    }
-    beam(fixed, [-2.9, 0, -4.9], [-0.4, 3.6, -4.9], 0.04);
-    for (const x of [-0.14, 0.14]) beam(fixed, [1.95 + x, 0, -3.4], [1.95 + x, 3.7, -4.1], 0.04);
-    for (let y = 0.3; y < 3.6; y += 0.33) beam(fixed, [1.81, y, -3.4 - y * 0.19], [2.09, y, -3.4 - y * 0.19], 0.022);
-
-    // crane
-    beam(fixed, [MAST_X, 0, MAST_Z], [MAST_X, 6.4, MAST_Z], 0.16);
-    beam(fixed, [MAST_X, 6.2, MAST_Z], [-1.9, 6, -3], 0.11);
-    beam(fixed, [MAST_X, 3.9, MAST_Z], [0.9, 6.1, -2.75], 0.08);
-    for (const s of [-1, 1]) beam(fixed, [MAST_X, 2.4, MAST_Z], [MAST_X + s * 1.3, 0, MAST_Z - 0.9], 0.09);
-    beam(fixed, [MAST_X, 6.4, MAST_Z], [MAST_X + 2.4, 0, MAST_Z - 1.8], 0.02, KIND.LINEN);
-    this.wheel = group(this.root, [WINCH.x, 1.05, -1.35]);
-    mesh(this.wheel, new THREE.TorusGeometry(0.72, 0.055, 8, 32), KIND.WOOD);
-    for (let i = 0; i < 4; i++) mesh(this.wheel, new THREE.BoxGeometry(1.44, 0.06, 0.06), KIND.WOOD, [0, 0, 0], [0, 0, (i * Math.PI) / 4]);
-    beam(fixed, [WINCH.x, 1.05, -1.35], [MAST_X, 1.05, MAST_Z], 0.07);
-    this.load = mesh(this.root, block(1.04, 0.56, 0.95, 0.025), KIND.LOAD);
-    this.rope = mesh(this.root, new THREE.CylinderGeometry(0.018, 0.018, 1, 5), KIND.LINEN);
-    this.slings = [0, 1].map(() => mesh(this.root, new THREE.CylinderGeometry(0.014, 0.014, 1, 4), KIND.LINEN));
-
-    this.buildLantern(fixed);
-
-    const positions = new THREE.BufferAttribute(new Float32Array(CHIPS * 3), 3);
-    const chipGeometry = new THREE.BufferGeometry().setAttribute("position", positions);
-    this.chips = new THREE.Points(chipGeometry, new THREE.PointsMaterial({ color: 0xbbbbbb, size: 0.02 }));
-    this.chips.frustumCulled = false;
-
-    this.moving = [this.mason.root, this.wheel, this.load, this.rope, ...this.slings, ...this.slots];
-  }
-
-  /** Chips are unlit specks drawn after the light pass. */
-  get particles(): THREE.Points {
-    return this.chips;
+    this.post = group(this.sledge);
+    this.lamp = this.buildLantern();
+    // each side: sledge to shoulder, shoulder to fist
+    this.ropes = [0, 1, 2, 3].map(() => mesh(this.root, new THREE.CylinderGeometry(0.019, 0.019, 1, 6), KIND.LINEN));
+    this.moving = [this.mason.root, this.stone, this.sledge, ...this.ropes];
+    this.setDay(1, -40);
   }
 
   get phase(): string {
     return this.stage;
   }
 
-  /** `count` is the number of the newest stone laid. */
-  setCount(count: number): void {
-    this.count = Math.max(1, count);
+  /** `count` is the number of the newest stone laid; `w` how far down the nave work has got. */
+  setDay(count: number, w: number): void {
+    const { today, walls } = siteOf(count, w);
+    this.site = today;
+    this.way = new Way(today);
+    this.from = this.way.turnsAt - (START_BACK - 7);
+    // the lantern rides on the far side, behind the mason
+    this.post.scale.x = -today.side;
+    this.build(walls);
+    this.begin();
   }
 
-  /** Raise and set the newest stone. Ignored while one is already on the rope. */
-  hoist(): void {
-    if (this.hoistAt === null) this.hoistAt = this.clock;
+  /** Starts the day again: the stone is still on the sledge, up the nave. */
+  begin(): void {
+    this.at = 0;
+    this.reached = 0;
+  }
+
+  /** The work keeps in step with the camera, so that it is there to be seen. */
+  follow(progress: number): void {
+    if (progress < 0.3 && this.progress >= 0.3) this.begin();
+    this.progress = progress;
+  }
+
+  private get hauled(): number {
+    return (this.way.short(MASON_STOPS) - this.from) / SPEED;
+  }
+
+  /** When the stone is home, in seconds into the work. */
+  get setAt(): number {
+    return this.hauled + ROUND + PUSH;
+  }
+
+  private get leavesAt(): number {
+    return this.setAt + ADMIRE;
+  }
+
+  /** The earliest and latest the work may be at while the camera is where it is. */
+  private pace(): [number, number] {
+    const { hauled, setAt, leavesAt, progress } = this;
+    const corner = (this.way.turnsAt - this.from) / SPEED;
+    const steps: [number, number, number][] = [
+      [0.3, 0, 3],
+      [0.44, 7, 14],
+      [0.53, corner - 3, corner + 1],
+      [0.585, hauled - 3.5, leavesAt],
+      [0.64, hauled + ROUND, leavesAt],
+      [0.665, setAt - 1.5, leavesAt],
+      [0.7, setAt + 2, leavesAt],
+      [0.72, leavesAt, Infinity],
+    ];
+    if (progress <= steps[0]![0]) return [0, 0];
+    const i = steps.findIndex(([p]) => p >= progress);
+    if (i < 0) return [leavesAt, Infinity];
+    const a = steps[i - 1]!, b = steps[i]!;
+    const t = (progress - a[0]) / (b[0] - a[0]);
+    return [mix(a[1], b[1], t), b[2] === Infinity || a[2] === leavesAt ? a[2] : mix(a[2], b[2], t)];
   }
 
   update(dt: number): void {
     this.clock += dt;
-    let k = this.hoistAt === null ? -1 : this.clock - this.hoistAt;
-    if (k >= HOIST_SECONDS) {
-      this.hoistAt = null;
-      k = -1;
+    const before = this.at;
+    const [least, most] = this.pace();
+    // a visitor who hurries ahead finds the work further on
+    if (this.at < least - 5) this.at = least - 5;
+    const waiting = this.at >= most && (this.at < this.hauled || this.at >= this.leavesAt - 0.01);
+    if (!waiting) {
+      this.at += dt * (this.at < least ? 2 : 1);
+      if (before < this.leavesAt && most <= this.leavesAt) this.at = Math.min(this.at, this.leavesAt);
     }
-    const hoisting = k >= 0;
-    const slot = (this.count - 1) % 3;
-    const laid = !hoisting || k >= ASIDEED;
-    this.slots.forEach((s, i) => (s.visible = i < slot || (i === slot && laid)));
-
-    const activity: Activity = !hoisting
-      ? idleActivity(this.clock)
-      : k < WALKED || k >= LINGERED
-        ? "walking"
-        : k < ASIDEED
-          ? "winding"
-          : "looking";
-    this.stage = !hoisting
-      ? { carving: "dressing the next stone", resting: "resting", looking: "looking up", walking: "", winding: "" }[activity]
-      : k < WALKED ? "walking to the wheel" : k < ASIDEED ? "a stone is rising" : "set";
-
-    this.placeMason(k, activity, dt);
-    if (this.mason.pose(activity, this.clock, dt)) this.strike();
-    this.updateHoist(k, slot, dt);
-    this.updateChips(dt);
+    this.play(this.at, waiting, dt, this.at - before);
+    if (before < this.setAt && this.at >= this.setAt && this.at - before < 1) this.onSound("set");
+    const moving = this.at < this.hauled || (this.at > this.hauled + ROUND && this.at < this.setAt);
+    if (!waiting && moving && Math.floor(this.at / 2.6) !== Math.floor(before / 2.6)) this.onSound("haul");
   }
 
-  private placeMason(k: number, activity: Activity, dt: number): void {
-    const man = this.mason.root;
-    const target = BANKER.clone();
-    let yaw = Math.PI / 2;
-    if (k >= 0) {
-      const walk = k < LINGERED ? ease(k / WALKED) : 1 - ease((k - LINGERED) / (HOIST_SECONDS - LINGERED));
-      // round the back of the banker, not through it
-      const first = BANKER.distanceTo(CORNER);
-      const length = first + CORNER.distanceTo(WINCH);
-      const gone = walk * length;
-      if (gone < first) target.lerp(CORNER, gone / first);
-      else target.lerpVectors(CORNER, WINCH, (gone - first) / (length - first));
-      yaw = Math.PI;
+  private play(k: number, waiting: boolean, dt: number, passed: number): void {
+    const { way, hauled, setAt, leavesAt } = this;
+    const { side } = this.site;
+    const jumped = passed > 1;
+    const inward = side * (Math.PI / 2);
+    let activity: Activity;
+    let sledge = way.short(SLEDGE_TOUCHES);
+    let stoneShort = 0;
+    let feet: { x: number; z: number };
+    let yaw = inward;
+    let rope: "ahead" | "behind" | null = null;
+
+    if (k < hauled) {
+      const d = this.from + k * SPEED;
+      const p = way.at(d);
+      feet = p;
+      yaw = p.yaw;
+      sledge = d - ROPE;
+      activity = waiting ? "breathing" : "hauling";
+      rope = "ahead";
+      this.stage = "bringing today's stone";
+    } else if (k < hauled + ROUND) {
+      // the rope is let go, and round the near side to stand behind the stone
+      sledge = way.short(SLEDGE_STOPS);
+      const t = (k - hauled) / ROUND;
+      const line = [[MASON_STOPS, 0], [MASON_STOPS + 0.25, 1.05], [PUSH_FROM - 0.2, 1.05], [PUSH_FROM + 0.25, 0.1], [PUSH_FROM, 0]] as const;
+      const lengths = line.slice(1).map(([x, z], i) => Math.hypot(x - line[i]![0], z - line[i]![1]));
+      let left = ease(t * 1.06) * lengths.reduce((a, b) => a + b);
+      let i = 0;
+      while (i < lengths.length - 1 && left > lengths[i]!) left -= lengths[i++]!;
+      const f = Math.min(1, left / lengths[i]!);
+      const [ax, az] = line[i]!, [bx, bz] = line[i + 1]!;
+      feet = this.place(mix(ax, bx, f), mix(az, bz, f));
+      const facing = Math.atan2(-(bx - ax) * side, bz - az);
+      yaw = i === lengths.length - 1 ? inward : facing;
+      activity = "walking";
+      this.stage = "going round";
+    } else if (k < leavesAt) {
+      const t = Math.min(1, (k - hauled - ROUND) / PUSH);
+      // sledge and stone together as far as the wall, a breath, then the stone alone
+      const first = ease(t / 0.55), then = ease((t - 0.62) / 0.36);
+      const s = mix(SLEDGE_STOPS, SLEDGE_TOUCHES, first);
+      sledge = way.short(s);
+      stoneShort = mix(s - RIDE, 0, then);
+      const behind = Math.max(FEET_LIMIT, stoneShort + STONE.deep / 2 + ARM);
+      const back = ease((k - setAt - 0.6) / 1.8);
+      feet = this.place(mix(behind, SLEDGE_TOUCHES + ROPE, back), 0);
+      activity = k < setAt + 0.6 ? "pushing" : back < 1 ? "walking" : "looking";
+      if (k > setAt + 5) activity = "resting";
+      this.stage = k < setAt ? "setting it" : "set";
+    } else if (waiting) {
+      feet = this.place(SLEDGE_TOUCHES + ROPE, 0);
+      activity = "resting";
+      this.stage = "set";
     } else {
-      const t = this.clock % IDLE_ROUND;
-      const sat = t < SIT_AT || t >= RISE_AT + STEP ? 0 : ease((t - SIT_AT) / STEP) * (1 - ease((t - RISE_AT) / STEP));
-      // off the work they stand back from the block, so their arms can fall clear of it
-      if (activity !== "carving") target.x -= STAND_BACK;
-      target.lerp(ASIDE, sat);
-      if (activity === "resting") yaw = -0.9;
+      const last = way.short(SLEDGE_TOUCHES + ROPE);
+      const d = Math.max(2, last - (k - leavesAt) * AWAY_SPEED);
+      const p = way.at(d);
+      feet = p;
+      yaw = p.yaw + Math.PI;
+      sledge = d + ROPE;
+      activity = d > 2 ? "hauling" : "resting";
+      rope = "behind";
+      this.stage = "going back";
     }
-    const step = target.clone().sub(man.position);
-    if (activity === "walking" && step.lengthSq() > 1e-6) yaw = Math.atan2(step.x, step.z);
-    // stepping in is slower than raising the tools; stepping back is quick
-    man.position.addScaledVector(step, 1 - Math.exp(-dt * (activity === "carving" ? 3.5 : 14)));
-    const swing = Math.atan2(Math.sin(yaw - man.rotation.y), Math.cos(yaw - man.rotation.y));
-    man.rotation.y += swing * (1 - Math.exp(-dt * 9));
-  }
 
-  private updateHoist(k: number, slot: number, dt: number): void {
-    const onHook = k >= 0 && k < ASIDEED;
-    const tx = slotX(slot);
-    let x = 0.9;
-    let y = 0.29;
-    if (k >= WALKED && k < LIFTED) y += (TOP_Y - y) * ease((k - WALKED) / (LIFTED - WALKED));
-    else if (k >= LIFTED && k < ACROSS) {
-      y = TOP_Y;
-      x += (tx - x) * ease((k - LIFTED) / (ACROSS - LIFTED));
-    } else if (k >= ACROSS) {
-      x = tx;
-      y = TOP_Y + (ASIDE_Y - TOP_Y) * ease((k - ACROSS) / (ASIDEED - ACROSS));
+    const man = this.mason.root;
+    const was = man.position.clone();
+    man.position.set(feet.x, 0, feet.z);
+    const turn = Math.atan2(Math.sin(yaw - man.rotation.y), Math.cos(yaw - man.rotation.y));
+    man.rotation.y += turn * (jumped ? 1 : 1 - Math.exp(-dt * 6));
+
+    const s = way.at(sledge);
+    this.sledge.position.set(s.x, 0, s.z);
+    this.sledge.rotation.y = s.yaw;
+    if (k < leavesAt) this.reached = Math.max(this.reached, sledge);
+
+    const riding = k < hauled + ROUND;
+    if (riding) {
+      this.stone.position.set(s.x + Math.sin(s.yaw) * RIDE, BED + STONE.high / 2, s.z + Math.cos(s.yaw) * RIDE);
+      this.stone.rotation.y = s.yaw;
+    } else {
+      this.stone.position.set(side * (WALL_X - stoneShort), BED + STONE.high / 2, this.site.z);
+      this.stone.rotation.y = inward;
     }
-    const sway = onHook && k >= WALKED ? Math.sin(this.clock * 1.7) * 0.05 : 0;
-    // Between hoists the next block waits on the ground under the hook.
-    this.load.visible = onHook || k < 0;
-    this.load.position.set(x + sway, y, k < LIFTED ? -1.9 : -1.9 - 1.1 * ease((k - LIFTED) / (ACROSS - LIFTED)));
 
-    const carrying = this.load.visible;
-    const hook = carrying
-      ? new THREE.Vector3(this.load.position.x, y + 0.75, this.load.position.z)
-      : new THREE.Vector3(tx, Math.min(5, ASIDE_Y + 0.8 + (k - ASIDEED)), -3);
-    span(this.rope, new THREE.Vector3(hook.x, 6.05, hook.z), hook);
-    this.slings.forEach((sling, i) => {
-      sling.visible = carrying;
-      span(sling, hook, new THREE.Vector3(this.load.position.x + (i ? 0.4 : -0.4), y + 0.28, this.load.position.z));
+    this.root.updateMatrixWorld(true);
+    const palms = [-1, 1].map((i) => {
+      // left and right as the mason has them, facing the wall
+      const face = this.stone.position.x - side * (STONE.deep / 2 + 0.035);
+      return new THREE.Vector3(face, BED + STONE.high * 0.72, this.site.z - i * side * 0.2);
+    }) as [THREE.Vector3, THREE.Vector3];
+    this.mason.pose(activity, this.clock, dt, jumped ? 0 : was.distanceTo(man.position), palms);
+    this.hang(rope);
+    this.lamp.rotation.x = Math.sin(this.clock * 2.2) * (rope ? 0.07 : 0.015);
+    this.lamp.updateWorldMatrix(true, false);
+    this.lamp.localToWorld(this.lantern.set(0, -0.3, 0));
+  }
+
+  /** A point this far short of the wall, and this far towards the west of the stone's place. */
+  private place(short: number, west: number): { x: number; z: number } {
+    return { x: this.site.side * (WALL_X - short), z: this.site.z + west };
+  }
+
+  private hang(rope: "ahead" | "behind" | null): void {
+    this.ropes.forEach((r) => (r.visible = rope !== null));
+    if (!rope) return;
+    this.mason.root.updateWorldMatrix(true, true);
+    [-1, 1].forEach((side, i) => {
+      const [yoke, fist] = this.mason.rope(side);
+      const end = rope === "ahead" ? new THREE.Vector3(side * RUNNER, 0.25, NOSE) : new THREE.Vector3(-side * RUNNER, 0.27, TAIL - 0.08);
+      span(this.ropes[i * 2]!, this.sledge.localToWorld(end), yoke);
+      span(this.ropes[i * 2 + 1]!, yoke, fist);
     });
-    if (k >= WALKED && k < ASIDEED) {
-      this.wheel.rotation.z -= dt * 1.5;
-      if (Math.floor(k / 1.2) !== Math.floor((k - dt) / 1.2)) this.onSound("hoist");
+  }
+
+  /** The low walls: a first course from column to column, and the stones set on it so far. */
+  private build(walls: Wall[]): void {
+    this.walls.children.forEach((m) => (m as THREE.Mesh).geometry.dispose());
+    this.walls.clear();
+    const random = seeded(31);
+    const bed = block(PITCH - 0.015, BED, BED_HALF * 2, 0.02);
+    const stone = block(STONE.along, STONE.high, STONE.deep, 0.022);
+    const lay = (g: THREE.BufferGeometry, x: number, y: number, z: number, skew: number) =>
+      g.clone().rotateY(Math.PI / 2 + (random() - 0.5) * skew).translate(x, y, z);
+    const first: THREE.BufferGeometry[] = [];
+    const second: THREE.BufferGeometry[] = [];
+    for (const wall of walls) {
+      const x = wall.side * WALL_X;
+      for (let i = 0; i < SLOTS; i++) first.push(lay(bed, x, BED / 2, stoneZ(wall, i), 0.012));
+      for (let i = 0; i < wall.laid; i++) second.push(lay(stone, x, BED + STONE.high / 2, stoneZ(wall, i), 0.03));
     }
-    if (k >= ASIDEED && k - dt < ASIDEED) this.onSound("set");
+    mesh(this.walls, mergeGeometries(first), KIND.STONE);
+    if (second.length) mesh(this.walls, mergeGeometries(second), KIND.LOAD);
+    bed.dispose();
+    stone.dispose();
+    [...first, ...second].forEach((g) => g.dispose());
   }
 
-  private strike(): void {
-    const at = this.mason.contact;
-    const x = BANKER.x + at.z;
-    const z = BANKER.z - at.x;
-    const positions = this.chips.geometry.getAttribute("position") as THREE.BufferAttribute;
-    this.chipVelocity.forEach((v, i) => {
-      positions.setXYZ(i, x, at.y + 0.02, z);
-      v.set(Math.random() - 0.5, Math.random() * 0.9, -Math.random() * 0.6).multiplyScalar(1.6);
-    });
-    this.onSound("chisel");
-  }
-
-  private updateChips(dt: number): void {
-    const positions = this.chips.geometry.getAttribute("position") as THREE.BufferAttribute;
-    this.chipVelocity.forEach((v, i) => {
-      v.y -= 6 * dt;
-      let y = positions.getY(i) + v.y * dt;
-      if (y < 0.03) {
-        y = 0.03;
-        v.set(0, 0, 0);
-      }
-      positions.setXYZ(i, positions.getX(i) + v.x * dt, y, positions.getZ(i) + v.z * dt);
-    });
-    positions.needsUpdate = true;
-    this.chips.position.copy(this.root.position);
-  }
-
-  private buildLantern(fixed: THREE.Object3D): void {
-    const { x, y, z } = this.lantern;
-    beam(fixed, [x - 0.45, 0, z], [x - 0.45, 2.3, z], 0.035);
-    beam(fixed, [x - 0.45, 2.25, z], [x + 0.05, 2.2, z], 0.022);
-    beam(fixed, [x, 2.2, z], [x, 1.98, z], 0.008, KIND.CLOTH);
-    mesh(fixed, new THREE.CylinderGeometry(0.11, 0.11, 0.28, 6), KIND.GLOW, [x, y, z]);
-    for (const side of [-1, 1]) {
-      mesh(fixed, new THREE.ConeGeometry(0.17, 0.1, 6), KIND.CLOTH, [x, y + side * 0.17, z], [side < 0 ? Math.PI : 0, 0, 0]);
+  /** A post on the sledge's tail, and the lantern swinging from it. Returns the part that swings. */
+  private buildLantern(): THREE.Group {
+    const z = TAIL + 0.1;
+    beam(this.post, [-RUNNER, 0.25, z], [-RUNNER, 1.45, z], 0.022);
+    beam(this.post, [-RUNNER, 1.42, z], [-RUNNER - 0.24, 1.46, z], 0.016);
+    const lamp = group(this.post, [-RUNNER - 0.22, 1.45, z]);
+    beam(lamp, [0, 0, 0], [0, -0.14, 0], 0.006, KIND.CLOTH);
+    mesh(lamp, new THREE.CylinderGeometry(0.06, 0.06, 0.17, 6), KIND.GLOW, [0, -0.3, 0]);
+    for (const end of [-1, 1]) {
+      mesh(lamp, new THREE.ConeGeometry(0.1, 0.07, 6), KIND.CLOTH, [0, -0.3 + end * 0.11, 0], [end < 0 ? Math.PI : 0, 0, 0]);
     }
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
-      const px = x + Math.cos(a) * 0.12;
-      const pz = z + Math.sin(a) * 0.12;
-      beam(fixed, [px, y - 0.15, pz], [px, y + 0.15, pz], 0.012, KIND.CLOTH);
+      const [x, d] = [Math.cos(a) * 0.066, Math.sin(a) * 0.066];
+      beam(lamp, [x, -0.39, d], [x, -0.21, d], 0.007, KIND.CLOTH);
     }
+    return lamp;
   }
 }

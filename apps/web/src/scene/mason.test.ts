@@ -1,57 +1,83 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { BANKER_STONE, HOIST_SECONDS, Workshop } from "./workshop.js";
+import { WALL_X, siteOf } from "./site.js";
+import { Workshop } from "./workshop.js";
 
 const DT = 1 / 30;
-const stone = new THREE.Box3().setFromCenterAndSize(BANKER_STONE.centre, BANKER_STONE.size).expandByScalar(-0.01);
+const LEFT = 48_276;
+const RIGHT = 48_277;
 
-/** How many vertices of the figure and their tools lie inside the block being dressed. */
-function inside(workshop: Workshop): number {
-  workshop.root.updateMatrixWorld(true);
+function at(count: number): Workshop {
+  const workshop = new Workshop();
+  workshop.setDay(count, -85);
+  workshop.mason.setPerson(60, true);
+  // the camera has arrived, and nothing holds the work back
+  workshop.follow(0.6);
+  return workshop;
+}
+
+/** Vertices of the figure inside a mesh's own box. */
+function inside(workshop: Workshop, solid: THREE.Mesh): number {
+  solid.geometry.computeBoundingBox();
+  const box = solid.geometry.boundingBox!.clone().expandByScalar(-0.012);
+  const toBox = solid.matrixWorld.clone().invert();
   const point = new THREE.Vector3();
+  const matrix = new THREE.Matrix4();
   let hits = 0;
   workshop.mason.root.traverseVisible((object) => {
     const position = (object as THREE.Mesh).geometry?.getAttribute("position");
-    for (let i = 0; position && i < position.count; i++) {
-      point.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld);
-      if (stone.containsPoint(point)) hits++;
+    matrix.multiplyMatrices(toBox, object.matrixWorld);
+    for (let i = 0; position && i < position.count; i += 2) {
+      if (box.containsPoint(point.fromBufferAttribute(position, i).applyMatrix4(matrix))) hits++;
     }
   });
   return hits;
 }
 
-/** Worst overlap over `seconds`, ignoring the first moment while the pose settles. */
-function worst(workshop: Workshop, seconds: number): number {
-  let most = 0;
-  for (let t = 0; t < seconds; t += DT) {
-    workshop.update(DT);
-    if (t > 0.5) most = Math.max(most, inside(workshop));
-  }
-  return most;
-}
-
-describe("the mason and the stone", () => {
-  it("never passes through the block in a whole idle round", () => {
-    const workshop = new Workshop();
-    workshop.mason.setPerson(60, true);
-    expect(worst(workshop, 80)).toBe(0);
-  }, 30_000);
-
-  it("walks round the block to the wheel and back", () => {
-    const workshop = new Workshop();
-    workshop.update(1);
-    workshop.hoist();
-    expect(worst(workshop, HOIST_SECONDS + 2)).toBe(0);
-  }, 30_000);
-
-  it("lands the mallet on the chisel, on the stone", () => {
-    const workshop = new Workshop();
-    let strikes = 0;
+describe("the day's stone", () => {
+  it.each([LEFT, RIGHT])("is hauled in and set without anyone passing through it (%i)", (count) => {
+    const workshop = at(count);
+    let sounds = 0;
     workshop.onSound = (sound) => {
-      if (sound === "chisel") strikes++;
+      if (sound === "set") sounds++;
     };
-    for (let t = 0; t < 30; t += DT) workshop.update(DT);
-    expect(strikes).toBeGreaterThan(12);
-    expect(workshop.mason.contact.y).toBeCloseTo(1.06, 1);
+    let worst = 0;
+    let when = "";
+    for (let t = 0; t < 45; t += DT) {
+      workshop.update(DT);
+      workshop.root.updateMatrixWorld(true);
+      const hits = t > 1 ? inside(workshop, workshop.stone) : 0;
+      if (hits > worst) [worst, when] = [hits, `${workshop.phase} ${t.toFixed(1)}`];
+    }
+    expect(worst, when).toBe(0);
+    expect(sounds).toBe(1);
+    expect(workshop.stone.position.x).toBeCloseTo(workshop.site.side * WALL_X, 3);
+    expect(workshop.stone.position.z).toBeCloseTo(workshop.site.z, 3);
+  }, 30_000);
+
+  it("is pushed by hands that reach it", () => {
+    const workshop = at(RIGHT);
+    let furthest = 0;
+    let settled = 0;
+    for (let t = 0; t < 45; t += DT) {
+      workshop.update(DT);
+      settled = workshop.phase === "setting it" ? settled + DT : 0;
+      if (settled < 0.8) continue;
+      workshop.root.updateMatrixWorld(true);
+      const face = Math.abs(workshop.stone.position.x) - 0.31;
+      for (const palm of workshop.mason.palms()) furthest = Math.max(furthest, face - Math.abs(palm.x));
+    }
+    expect(furthest).toBeGreaterThan(0);
+    expect(furthest).toBeLessThan(0.1);
+  });
+
+  it("goes to another wall every day, and yesterday's stays where it was put", () => {
+    for (let count = LEFT; count < LEFT + 16; count++) {
+      const a = siteOf(count, -85);
+      const b = siteOf(count + 1, -85);
+      expect(a.today).not.toEqual(b.today);
+      const laid = (s: typeof a) => s.walls.reduce((n, wall) => n + wall.laid, 0);
+      if (laid(b)) expect(laid(b)).toBe(laid(a) + 1);
+    }
   });
 });

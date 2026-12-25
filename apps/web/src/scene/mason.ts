@@ -1,8 +1,8 @@
 /** The mason: a jointed figure whose pose eases toward whatever they are doing. */
 import * as THREE from "three";
-import { KIND, beam, group, material, mesh } from "./parts.js";
+import { KIND, group, material, mesh } from "./parts.js";
 
-export type Activity = "carving" | "walking" | "winding" | "resting" | "looking";
+export type Activity = "hauling" | "breathing" | "pushing" | "walking" | "resting" | "looking";
 
 function limb(parent: THREE.Object3D, top: number, bottom: number, length: number) {
   mesh(parent, new THREE.CylinderGeometry(top, bottom, length, 16), KIND.CLOTH, [0, -length / 2, 0]);
@@ -26,32 +26,14 @@ function cloth(profile: [number, number][], depth: number, flat = 0.82): THREE.B
   return geometry;
 }
 
-const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-
-/* The work, in the mason's own frame: a few blows, then a look and a new spot for the chisel. */
-const BEAT = 1.15;
-const BLOWS = 6;
-const CYCLE = BEAT * BLOWS + 2.6;
-const IMPACT = 0.84;
-const SPOTS = [[-0.1, 0.8], [-0.03, 0.84], [-0.14, 0.79], [0.0, 0.8]] as const;
-const STONE_TOP = 1.06;
 const UPPER = 0.31;
 const FORE = 0.33;
-const HANDLE = 0.22;
 const DOWN = new THREE.Vector3(0, -1, 0);
-const UP = new THREE.Vector3(0, 1, 0);
-const AHEAD = new THREE.Vector3(0, 0, 1);
-const CHISEL_AXIS = new THREE.Vector3(0, 0.9, -0.44).normalize();
-const HANDLE_LOW = new THREE.Vector3(-0.7, 0, 0.71);
-const HANDLE_HIGH = new THREE.Vector3(-0.2, 0.85, 0.45);
-
-/** How high the mallet is, 0 on the chisel to 1 at the top of the swing. */
-function swing(phase: number): number {
-  if (phase < 0.62) return ease(phase / 0.62);
-  if (phase < 0.72) return 1;
-  if (phase < IMPACT) return 1 - ((phase - 0.72) / (IMPACT - 0.72)) ** 2;
-  return 0.05 * Math.sin(((phase - IMPACT) / (1 - IMPACT)) * Math.PI);
-}
+/** Radians of stride per metre covered, so that boots do not slide. */
+const STRIDE = 5.6;
+/** Where the fists hold the rope against the chest, and where it crosses the shoulders (torso frame). */
+const FIST = new THREE.Vector3(0.1, 0.27, 0.27);
+const YOKE = new THREE.Vector3(0.13, 0.545, -0.07);
 
 type Arm = { shoulder: THREE.Group; elbow: THREE.Group };
 
@@ -84,12 +66,8 @@ export class Mason {
   private readonly legs: { hip: THREE.Group; knee: THREE.Group }[];
   private readonly arms: Arm[];
   private readonly beard: THREE.Mesh;
-  private readonly mallet: THREE.Group;
-  private readonly chisel: THREE.Group;
-  /** Where the chisel meets the stone, in the mason's own frame. */
-  readonly contact = new THREE.Vector3(SPOTS[0][0], STONE_TOP, SPOTS[0][1]);
   private stoop = 0;
-  private beat = -1;
+  private stride = 0;
 
   constructor(parent: THREE.Object3D) {
     this.root = group(parent);
@@ -113,7 +91,7 @@ export class Mason {
     mesh(t, cloth([[0.2, -0.1], [0.178, 0.06], [0.205, 0.27], [0.222, 0.42], [0.17, 0.53], [0.075, 0.6]], 0.035, 0.74), KIND.CLOTH);
     mesh(t, new THREE.TorusGeometry(0.178, 0.016, 8, 40), KIND.WOOD, [0, 0.05, 0], [Math.PI / 2, 0, 0]).scale.set(1, 0.8, 1.8);
     // the hood's skirts over the shoulders
-    mesh(t, cloth([[0.3, 0.36], [0.272, 0.44], [0.2, 0.53], [0.11, 0.6], [0.085, 0.66]], 0.07, 0.8), KIND.CLOTH);
+    mesh(t, cloth([[0.3, 0.34], [0.275, 0.43], [0.215, 0.53], [0.15, 0.61], [0.118, 0.7]], 0.07, 0.8), KIND.CLOTH);
 
     this.head = group(t, [0, 0.72, 0.03]);
     const h = this.head;
@@ -127,7 +105,7 @@ export class Mason {
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       const back = Math.max(0, -z) / 0.142;
-      p.setXYZ(i, x * (0.92 - back * 0.1), y * 1.16 + back * back * 0.015 - 0.012, z * (1 + back * 0.32) + 0.018);
+      p.setXYZ(i, x * (0.9 - back * 0.22), y * (y < 0 ? 1.4 : 1.12) - back * back * 0.045 - 0.008, z * (1 + back * back * 0.62) + 0.016);
     }
     const index = hood.index!;
     for (let i = 0; i < index.count; i += 3) {
@@ -147,11 +125,6 @@ export class Mason {
       mesh(elbow, new THREE.SphereGeometry(0.04, 14, 10), KIND.LINEN, [0, -0.315, 0]).scale.set(0.85, 1.25, 1);
       return { shoulder, elbow };
     });
-    this.mallet = group(this.root);
-    beam(this.mallet, [0, 0, -0.05], [0, 0, HANDLE], 0.018);
-    mesh(this.mallet, new THREE.CylinderGeometry(0.065, 0.065, 0.14, 12), KIND.WOOD, [0, 0, HANDLE]);
-    this.chisel = group(this.root);
-    beam(this.chisel, [0, 0, 0], [0, 0.25, 0], 0.014, KIND.LINEN);
   }
 
   /** Age bends the back and whitens the beard. */
@@ -162,103 +135,67 @@ export class Mason {
     this.beard.scale.set(0.85, 0.9 + Math.min(age, 70) / 70, 0.7);
   }
 
-  /** Poses the figure; returns true on the frame the mallet lands. */
-  pose(activity: Activity, time: number, dt: number): boolean {
-    const blend = 1 - Math.exp(-dt * 8);
-    const to = (object: THREE.Object3D, x: number, z = 0, k = blend) => {
-      object.rotation.x += (x - object.rotation.x) * k;
-      object.rotation.z += (z - object.rotation.z) * k;
+  /**
+   * Poses the figure. `moved` is how far they went this frame; `hands` is where the palms are
+   * put when pushing, left then right, in the world.
+   */
+  pose(activity: Activity, time: number, dt: number, moved: number, hands?: readonly [THREE.Vector3, THREE.Vector3]): void {
+    const blend = 1 - Math.exp(-dt * 7);
+    const to = (object: THREE.Object3D, x: number) => {
+      object.rotation.x += (x - object.rotation.x) * blend;
     };
-    const gait = activity === "walking" ? Math.sin(time * 6.4) : 0;
-    const resting = activity === "resting";
-    const height = activity === "walking" ? Math.abs(Math.cos(time * 6.4)) * 0.03 : 0;
+    const roped = activity === "hauling" || activity === "breathing";
+    const stepping = activity === "hauling" || activity === "walking" || activity === "pushing";
+    this.stride += moved * STRIDE;
+    const gait = stepping ? Math.sin(this.stride) : 0;
+    const push = Math.abs(gait);
+    const breath = Math.sin(time * 2.1);
+
+    const height = stepping ? Math.abs(Math.cos(this.stride)) * 0.028 : 0;
     this.body.position.y += (height - this.body.position.y) * blend;
+    // the whole body is thrown against the rope, and gives a little between steps
+    to(this.body, { hauling: 0.2 + push * 0.05, breathing: 0.03, pushing: 0.1, walking: 0.02, resting: 0, looking: 0 }[activity]);
+    this.body.rotation.z += (gait * (activity === "hauling" ? 0.035 : 0.012) - this.body.rotation.z) * blend;
 
     this.legs.forEach((leg, i) => {
       const side = i ? -1 : 1;
-      to(leg.hip, gait * 0.34 * side);
-      to(leg.knee, activity === "walking" ? Math.max(0, -Math.cos(time * 6.4) * side) * 0.5 : 0);
+      to(leg.hip, gait * (activity === "pushing" ? 0.22 : 0.33) * side - (activity === "hauling" ? 0.08 : 0));
+      to(leg.knee, stepping ? Math.max(0, -Math.cos(this.stride) * side) * 0.55 + (activity === "hauling" ? 0.12 : 0) : 0);
     });
-
-    const working = activity === "carving";
-    const cycle = time % CYCLE;
-    const pausing = working && cycle >= BEAT * BLOWS;
-    const phase = (cycle / BEAT) % 1;
-    const lift = pausing ? 0 : swing(phase);
-    const blow = !pausing && phase >= IMPACT ? 1 - (phase - IMPACT) / (1 - IMPACT) : 0;
 
     const lean = {
-      carving: 0.42 + (pausing ? 0.12 : blow * 0.035 - lift * 0.05),
-      winding: 0.16 + Math.sin(time * 2.6) * 0.09,
-      walking: 0.06,
-      resting: 0.12,
-      looking: -0.08,
+      hauling: 0.42 + push * 0.07,
+      breathing: 0.3 + breath * 0.035,
+      pushing: 1.0,
+      walking: 0.07,
+      resting: 0.06 + breath * 0.012,
+      looking: -0.04,
     }[activity];
-    to(this.torso, lean + this.stoop * (working ? 0.5 : 1));
-    const nod = { carving: pausing ? 0.45 : 0.3, winding: -0.45, walking: 0.05, resting: 0.3, looking: -0.6 }[activity];
+    to(this.torso, lean + this.stoop * (activity === "pushing" ? 0.2 : 1));
+    const nod = { hauling: 0.05, breathing: 0.25, pushing: -0.5, walking: 0.08, resting: 0.3, looking: -0.4 }[activity];
     to(this.head, nod - this.stoop * 0.5);
 
-    this.mallet.visible = this.chisel.visible = working;
-    const [left, right] = this.arms as [Arm, Arm];
-
-    if (working) {
-      this.work(time, cycle, lift, blow, left, right, 1 - Math.exp(-dt * 30));
-      const beat = Math.floor(time / CYCLE) * BLOWS + Math.floor(cycle / BEAT);
-      if (!pausing && beat !== this.beat && phase >= IMPACT) {
-        this.beat = beat;
-        return true;
-      }
-      return false;
-    }
-
+    this.torso.updateWorldMatrix(true, false);
     this.arms.forEach((arm, i) => {
       const side = i ? 1 : -1;
-      if (activity === "winding") {
-        const q = time * 2.6 + i * Math.PI;
-        turn(arm.shoulder, -1.15 + Math.sin(q) * 0.35, -side * 0.08, blend);
-        turn(arm.elbow, -0.55 + Math.cos(q) * 0.35, 0, blend);
-      } else if (resting) {
-        // eating standing up, one hand lifting bread now and then
-        const eat = i === 1 ? Math.max(0, Math.sin(time * 1.1)) : 0;
-        turn(arm.shoulder, -0.45 - eat * 0.5, -side * 0.12, blend);
-        turn(arm.elbow, -0.8 - eat * 1.3, 0, blend);
-      } else {
-        turn(arm.shoulder, gait * 0.4 * side, side * 0.1, blend);
-        turn(arm.elbow, -0.2, 0, blend);
+      if (roped) reach(arm, side, FIST.clone().setX(FIST.x * side), blend);
+      else if (activity === "pushing" && hands) reach(arm, side, this.torso.worldToLocal(hands[i]!.clone()), 1 - Math.exp(-dt * 14));
+      else {
+        const hang = activity === "walking" ? gait * 0.4 * side : -0.08;
+        turn(arm.shoulder, hang, side * 0.1, blend);
+        turn(arm.elbow, -0.22, 0, blend);
       }
     });
-    return false;
   }
 
-  /** Places chisel and mallet on the stone, then reaches both hands to them. */
-  private work(time: number, cycle: number, lift: number, blow: number, left: Arm, right: Arm, k: number): void {
-    const spot = Math.floor(time / CYCLE);
-    const from = SPOTS[spot % SPOTS.length]!;
-    const next = SPOTS[(spot + 1) % SPOTS.length]!;
-    const pause = Math.max(0, cycle - BEAT * BLOWS) / (CYCLE - BEAT * BLOWS);
-    const shift = ease(pause * 2 - 0.6);
-    const hop = Math.sin(Math.PI * shift) * 0.07;
-    this.contact.set(from[0] + (next[0] - from[0]) * shift, STONE_TOP, from[1] + (next[1] - from[1]) * shift);
+  /** Where the two hands are, in the world. */
+  palms(): THREE.Vector3[] {
+    return this.arms.map((arm) => arm.elbow.localToWorld(new THREE.Vector3(0, -FORE, 0)));
+  }
 
-    this.chisel.position.copy(this.contact);
-    this.chisel.position.y += hop - blow * 0.008;
-    this.chisel.quaternion.setFromUnitVectors(UP, CHISEL_AXIS);
-    const grip = this.chisel.position.clone().addScaledVector(CHISEL_AXIS, 0.15);
-
-    // between runs of blows the mallet is let down to one side
-    const down = ease(Math.min(pause * 5, (1 - pause) * 5));
-    const head = this.chisel.position.clone().addScaledVector(CHISEL_AXIS, 0.25);
-    head.x += lift * 0.28 + down * 0.28;
-    head.y += 0.07 + lift * 0.42 - down * 0.14;
-    head.z -= lift * 0.1 + down * 0.12;
-    const handle = HANDLE_LOW.clone().lerp(HANDLE_HIGH, lift).normalize();
-    const hand = head.clone().addScaledVector(handle, -HANDLE);
-    this.mallet.position.copy(hand);
-    this.mallet.quaternion.setFromUnitVectors(AHEAD, handle);
-
-    const inverse = this.torso.quaternion.clone().invert();
-    const toTorso = (point: THREE.Vector3) => point.sub(this.body.position).sub(this.torso.position).applyQuaternion(inverse);
-    reach(left, -1, toTorso(grip), k);
-    reach(right, 1, toTorso(hand), k);
+  /** The rope's way over one shoulder, in the world: across the back, then down to the fist. */
+  rope(side: number): [THREE.Vector3, THREE.Vector3] {
+    this.torso.updateWorldMatrix(true, false);
+    return [YOKE, FIST].map((p) => this.torso.localToWorld(p.clone().setX(p.x * side))) as [THREE.Vector3, THREE.Vector3];
   }
 }

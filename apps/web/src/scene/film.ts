@@ -10,6 +10,7 @@ import { shotAt } from "./journey.js";
 import { Rooks, ground, strayStone, woods } from "./land.js";
 import { KIND, buildFront, mesh, wallMaterials } from "./parts.js";
 import { FALL_FRAG, FALL_VERT, HAZE_FRAG, LIGHT_FRAG, PRINT_FRAG, QUAD_VERT, RESOLVE_FRAG } from "./shaders.js";
+import type { Site } from "./site.js";
 import { Workshop, type WorkshopSound } from "./workshop.js";
 
 export interface SceneOptions {
@@ -27,11 +28,11 @@ const CHUNK = 64;
 /** The day in the film gives way to the visitor's own hour over this last stretch. */
 const HOME_FROM = 0.93;
 const STAGED_SUN = daylightAt(9.5).sunDir;
-/** The newest stone goes up as the camera draws back from the mason. */
-const HOIST_AT = 0.615;
 
-/** Where the walls run out and the mason works, metres down the nave. */
+/** Where the walls run out and work goes on, metres down the nave. */
 export const workAt = (front: number) => -Math.min(370, Math.max(16, front * 0.72));
+/** Points of the turn to the wall, as the light pass wants them. */
+const WAY_POINTS = 18;
 const ORNAMENT = 3.2;
 /** Pieces with their first course laid. Small carved ones and thin bars are set whole, or not at all. */
 export const begun = (piece: Float32Array, front: number): boolean => {
@@ -48,7 +49,7 @@ export const begun = (piece: Float32Array, front: number): boolean => {
     high = Math.max(high, piece[i + 1]!);
   }
   const bar = Math.max(east - west, south - north) < 0.9;
-  if (bar || (low > 1 && high - low < ORNAMENT)) return layOrder(x, high + 1.4, z) * 1.22 < front;
+  if (bar || (low > 2 && high - low < ORNAMENT)) return layOrder(x, high + 1.4, z) * 1.22 < front;
   for (let i = 0; i < piece.length; i += 3) {
     if (Math.max(-piece[i + 2]!, 0) + piece[i + 1]! * 3.6 < front + 6) return true;
   }
@@ -97,6 +98,9 @@ export class Film {
   private readonly glance = new THREE.Vector2();
   private readonly glanceTo = new THREE.Vector2();
 
+  /** Where the shot is centred. It glides over when a new stone goes somewhere else. */
+  private readonly centre: Site = { side: 1, z: -40 };
+  private count = 0;
   private wanted = 0;
   private progress = 0;
   private homeHour = 12;
@@ -123,7 +127,7 @@ export class Film {
     this.footprints = soup.footprints;
     this.frontFor = createFrontMap(this.pieces);
     this.workshop.onSound = (sound) => {
-      if (this.camera.position.distanceTo(this.workshop.root.position) < 34) options.onSound(sound);
+      if (this.camera.position.distanceTo(this.workshop.mason.root.position) < 34) options.onSound(sound);
     };
     this.world.add(ground(), woods(), this.walls, this.workshop.root, this.graves, this.rooks.root);
 
@@ -158,7 +162,10 @@ export class Film {
       lamp: { value: new THREE.Vector3() },
       uMan: { value: new THREE.Vector3() },
       uSeed: { value: new THREE.Vector2() },
+      uLoad: { value: new THREE.Vector3() },
       uTrail: { value: new THREE.Vector2(0, 190) },
+      uWay: { value: Array.from({ length: WAY_POINTS }, () => new THREE.Vector3()) },
+      uReach: { value: 0 },
       uAfar: { value: 0 },
       uT: { value: 0 },
       uFront: buildFront,
@@ -185,6 +192,7 @@ export class Film {
       {
         tNew: { value: this.lit.texture },
         tOld: { value: null },
+        tG: uniforms.tG,
         tD: uniforms.tD,
         inv: uniforms.inv,
         uWas: { value: new THREE.Matrix4() },
@@ -217,7 +225,7 @@ export class Film {
       this.falling,
     );
     this.fallingPoints.frustumCulled = false;
-    this.overlay.add(this.fallingPoints, this.workshop.particles);
+    this.overlay.add(this.fallingPoints);
 
     this.bindInput(canvas);
     this.observer = new ResizeObserver(() => this.resize());
@@ -231,18 +239,21 @@ export class Film {
     const front = this.frontFor(count / target);
     if (Math.floor(front) !== Math.floor(buildFront.value) || !this.walls.children.length) this.raise(front);
     buildFront.value = front;
-    const z = workAt(front);
-    this.workshop.root.position.z = z;
-    (this.light.uniforms.uTrail!.value as THREE.Vector2).x = z + 7;
-    this.workshop.setCount(count);
+    if (count !== this.count) {
+      this.count = count;
+      this.workshop.setDay(count, workAt(front));
+      const turn = this.workshop.way.points.slice(-WAY_POINTS);
+      (this.light.uniforms.uWay!.value as THREE.Vector3[]).forEach((p, i) => p.copy(turn[i]!));
+    }
     const person = masonAt(year);
     this.workshop.mason.setPerson(person.age, person.beard);
     this.buildGraves(gravesAt(year).length);
     this.shadowKey = "";
   }
 
-  hoist(): void {
-    this.workshop.hoist();
+  /** Which side of the nave today's stone is on: -1 left, 1 right. */
+  get side(): number {
+    return this.workshop.site.side;
   }
 
   get phase(): string {
@@ -418,14 +429,18 @@ export class Film {
     const before = this.progress;
     const gap = this.wanted - before;
     this.progress = this.still || Math.abs(gap) < 1e-5 ? this.wanted : before + gap * (1 - Math.exp(-dt * 3.4));
-    if (before < HOIST_AT && this.progress >= HOIST_AT) this.workshop.hoist();
+    const near = this.progress > 0.44 && this.progress < 0.86;
+    const glide = near ? 1 - Math.exp(-dt * 0.8) : 1;
+    this.centre.side += (this.workshop.site.side - this.centre.side) * glide;
+    this.centre.z += (this.workshop.site.z - this.centre.z) * glide;
+    this.workshop.follow(this.progress);
     if (this.progress !== before) this.options.onProgress(this.progress);
     this.glance.lerp(this.glanceTo, 1 - Math.exp(-dt * 2.5));
   }
 
   private placeCamera(): void {
     const c = this.camera;
-    const { eye, at, hour, fov } = shotAt(this.progress, this.workshop.root.position.z);
+    const { eye, at, hour, fov } = shotAt(this.progress, this.centre);
     c.position.copy(eye);
     c.lookAt(at);
     if (!this.still) {
@@ -485,9 +500,13 @@ export class Film {
     this.renderShadow();
 
     const u = this.light.uniforms;
-    const origin = this.workshop.root.position;
-    (u.lamp!.value as THREE.Vector3).copy(this.workshop.lantern).add(origin);
-    (u.uMan!.value as THREE.Vector3).copy(this.workshop.mason.root.position).add(origin);
+    const { lantern, mason, sledge, way, reached } = this.workshop;
+    (u.lamp!.value as THREE.Vector3).copy(lantern);
+    (u.uMan!.value as THREE.Vector3).copy(mason.root.position);
+    (u.uLoad!.value as THREE.Vector3).set(sledge.position.x, sledge.rotation.y, sledge.position.z);
+    // tracks: down the trodden line as far as the sledge has come, then round to the wall
+    (u.uTrail!.value as THREE.Vector2).x = way.at(Math.min(reached, way.turnsAt)).z;
+    u.uReach!.value = reached;
     (u.cam!.value as THREE.Vector3).copy(this.camera.position);
     const straight = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     // each frame looks through a slightly different part of every pixel

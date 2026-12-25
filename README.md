@@ -9,7 +9,8 @@ A cathedral that gets one stone a day. You will not see it finished.
 ## What you see
 
 One unbroken camera shot, driven by scrolling: from a hill at dawn, through the west
-door and down the roofless nave to the one mason working where the walls run out, up to
+door and down the roofless nave, after the one mason, who drags in the stone of the day on a
+sledge and sets it, in a different wall each day, up to
 see how much is missing, down to the graves of the masons before, and out under your own sky.
 
 - Only what has been laid is drawn. The front moves with the ledger's count; early stones
