@@ -4,8 +4,8 @@ import type { ApiStatePayload, LatestStoneSummary, Stone, WorldState } from "./t
 
 export const DEFAULT_SEED = 1163;
 export const DEFAULT_INITIAL_COUNT = 48_240; // 4 completed lower bays + active Bay 05 scaffold
-export const DEFAULT_TARGET_TOTAL = 5_000_000;
-export const DEFAULT_PACING_SECONDS = 600; // 1 stone / 600s (10 min) = 52,560 stones/year
+export const DEFAULT_TARGET_TOTAL = 6_000_000;
+export const DEFAULT_PACING_SECONDS = 86_400; // 1 stone a day
 export const SECONDS_PER_YEAR = 365 * 24 * 3600;
 
 export interface CreateWorldOptions {
@@ -20,7 +20,7 @@ export interface CreateWorldOptions {
 
 /**
  * Honest completion year derived directly from (targetTotal - count) * pacingSeconds.
- * For 48,240 of 5,000,000 at 600s in 2026: 2026 + 94.21 yrs -> 2120.
+ * For 48,240 of 6,000,000 at one a day, the year is past 18,000.
  */
 export function calculateHorizonYear(
   count: number,

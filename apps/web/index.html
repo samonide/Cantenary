@@ -3,225 +3,57 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Cantenary — A Slow Cathedral</title>
-    <meta
-      name="description"
-      content="A gothic cathedral that builds itself stone by stone, and will not be finished in your lifetime."
-    />
-    <meta name="theme-color" content="#0B0E14" />
+    <title>Cantenary: you will not see it finished</title>
+    <meta name="description" content="A cathedral that gets one stone a day. You will not see it finished." />
+    <meta name="theme-color" content="#15110d" />
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%230B0E14'/%3E%3Cpath d='M9 26V15Q9 8 16 5Q23 8 23 15V26' fill='none' stroke='%23EDE8DE' stroke-width='2.4'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%2315110d'/%3E%3Cpath d='M9 26V15Q9 8 16 5Q23 8 23 15V26' fill='none' stroke='%23efe4cd' stroke-width='2.4'/%3E%3C/svg%3E"
     />
   </head>
   <body>
     <main id="stage">
-      <p id="sr-summary" class="sr-only">
-        Cantenary: a shared gothic limestone nave built stone by stone. Currently at 48,240 of
-        5,000,000 stones.
-      </p>
-
-      <div id="canvas-mount" aria-hidden="true"></div>
+      <p id="sr-summary" class="sr-only">Cantenary: a cathedral built one stone a day.</p>
+      <div id="canvas-mount"></div>
       <div id="fallback-mount" hidden></div>
 
-      <div class="edge-scrim edge-scrim-top" aria-hidden="true"></div>
-      <div class="edge-scrim edge-scrim-bottom" aria-hidden="true"></div>
-
-      <header class="anchor anchor-tl">
-        <h1 class="wordmark">CANTENARY</h1>
-        <p class="subtitle">A slow cathedral, built one stone at a time.</p>
+      <header class="words title">
+        <h1>CANTENARY</h1>
+        <p id="hud-total"></p>
+        <p id="hud-horizon" class="faint"></p>
       </header>
 
-      <div class="anchor anchor-tr">
-        <button
-          id="btn-audio"
-          type="button"
-          class="control-btn control-btn-icon"
-          aria-pressed="false"
-          aria-label="Enable nave soundscape"
-        >
-          <svg
-            id="icon-audio-muted"
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M8 3.2 4.6 6H2.4v4h2.2L8 12.8V3.2Z" />
-            <path d="m11 6 3 4" />
-            <path d="m14 6-3 4" />
-          </svg>
-          <svg
-            id="icon-audio-active"
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            hidden
-            aria-hidden="true"
-          >
-            <path d="M8 3.2 4.6 6H2.4v4h2.2L8 12.8V3.2Z" />
-            <path d="M10.8 5.6a3.4 3.4 0 0 1 0 4.8" />
-            <path d="M12.8 3.8a6 6 0 0 1 0 8.4" />
-          </svg>
-        </button>
+      <p id="hud-away" class="words away" role="status"></p>
 
-        <button
-          id="btn-chronicle"
-          type="button"
-          class="control-btn control-btn-pill"
-          aria-expanded="false"
-          aria-controls="chronicle-panel"
-          aria-label="Chronicle"
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 14 14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.35"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 12.5V6.6Q3 2.8 7 1.4Q11 2.8 11 6.6v5.9" />
-            <path d="M1.8 12.5h10.4" />
-          </svg>
-          <span class="btn-chronicle-label">Chronicle</span>
-          <span id="chronicle-scrub-dot" class="scrub-indicator-dot" hidden aria-hidden="true"></span>
-        </button>
+      <div class="words note">
+        <p id="hud-note"></p>
+        <p id="hud-next" class="faint"></p>
+        <p id="hud-status" class="faint" role="status" hidden>Trying to reach the ledger…</p>
       </div>
 
-      <aside
-        id="chronicle-panel"
-        class="chronicle-panel"
-        role="region"
-        aria-label="Cathedral Chronicle"
-        aria-hidden="true"
-        hidden
-      >
-        <div class="chronicle-section chronicle-header">
-          <h2 class="chronicle-title">CHRONICLE</h2>
-          <button
-            id="btn-chronicle-close"
-            type="button"
-            class="chronicle-close"
-            aria-label="Close Chronicle"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 14 14"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
-              <path d="m3 3 8 8" />
-              <path d="m11 3-8 8" />
-            </svg>
-          </button>
-        </div>
-
-        <div class="chronicle-section">
-          <div class="chronicle-row">
-            <span id="chronicle-bay-label" class="chronicle-primary">Bay 05 · Active</span>
-            <span id="chronicle-bay-count" class="chronicle-muted tabular">2,328 / 11,478</span>
-          </div>
-          <div class="chronicle-progress-track">
-            <div
-              id="chronicle-bay-bar"
-              class="chronicle-progress-fill"
-              role="progressbar"
-              aria-label="Active bay completion"
-              aria-valuemin="0"
-              aria-valuemax="11478"
-              aria-valuenow="2328"
-              style="width: 20.3%"
-            ></div>
-          </div>
-          <div id="chronicle-bay-sub" class="chronicle-sub">
-            48,240 / 5,000,000 stones · Est. 2120
-          </div>
-        </div>
-
-        <div class="chronicle-section">
-          <div class="chronicle-label">Viewpoint</div>
-          <div class="chronicle-presets" role="group" aria-label="Camera viewpoint">
-            <button type="button" class="chronicle-btn" data-view="active-bay" aria-pressed="true">
-              Active Bay
-            </button>
-            <button type="button" class="chronicle-btn" data-view="nave" aria-pressed="false">
-              Nave
-            </button>
-            <button type="button" class="chronicle-btn" data-view="vault" aria-pressed="false">
-              Vault
-            </button>
-          </div>
-        </div>
-
-        <div class="chronicle-section">
-          <div class="chronicle-row">
-            <span class="chronicle-label">Time-Lapse</span>
-            <span id="chronicle-scrub-status" class="chronicle-status-live">Live</span>
-          </div>
-          <input
-            id="chronicle-scrub"
-            class="chronicle-range"
-            type="range"
-            min="0"
-            max="48240"
-            value="48240"
-            step="1"
-            aria-label="Scrub cathedral construction timeline"
-          />
-          <div class="chronicle-transport">
-            <button id="btn-scrub-play" type="button" class="chronicle-btn">Play</button>
-            <button id="btn-scrub-live" type="button" class="chronicle-btn" disabled>
-              Return to Live
-            </button>
-          </div>
-        </div>
-
-        <div class="chronicle-section chronicle-section-last">
-          <div class="chronicle-label">Recent Stones</div>
-          <ul id="chronicle-recent-list" class="chronicle-log"></ul>
-        </div>
-      </aside>
-
-      <div class="anchor-bottom-group">
-        <section class="anchor anchor-bl">
-          <div id="hud-latest" class="mono-primary">
-            Latest stone · Bay 05 · Pier North · Ashlar #48,240
-          </div>
-          <div id="hud-pacing" class="mono-secondary">1 stone / 600s</div>
-        </section>
-
-        <section class="anchor anchor-br">
-          <div class="status-line mono-primary">
-            <span id="hud-status" class="status-badge" role="status" aria-live="polite">
-              <span id="hud-dot" class="status-dot" data-state="reconnecting" aria-hidden="true"></span>
-              <span id="hud-status-text">Reconnecting</span>
-            </span>
-            <span class="sep" aria-hidden="true">·</span>
-            <span id="hud-total-horizon">48,240 / 5,000,000 stones · Est. 2120</span>
-          </div>
-        </section>
-      </div>
+      <nav class="toolbar" aria-label="Views">
+        <button type="button" data-view="walk" data-label="Walk" aria-label="Walk" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21v-9.5C5 7 8 4 12 2.5 16 4 19 7 19 11.5V21" /><path d="M9.5 21v-6c0-2 1-3.2 2.5-4 1.5.8 2.5 2 2.5 4v6" /></svg>
+        </button>
+        <button type="button" data-view="field" data-label="From the field" aria-label="From the field" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20h20" /><path d="M7 20V9l2-4 2 4v11" /><path d="M11 13h6v7" /><circle cx="18.5" cy="6.5" r="1.8" /></svg>
+        </button>
+        <button type="button" data-view="mason" data-label="The mason" aria-label="The mason" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 4 7 7-3 3-7-7z" /><path d="M13.5 10.5 4 20" /></svg>
+        </button>
+        <button type="button" data-view="graves" data-label="Those before" aria-label="Those before" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20v-10a5 5 0 0 1 10 0v10" /><path d="M4 20h16" /><path d="M12 9v5M10 11h4" /></svg>
+        </button>
+        <span class="rule" aria-hidden="true"></span>
+        <button type="button" id="btn-audio" data-label="Sound" aria-label="Sound" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 20.5a2 2 0 0 0 4 0" /><path class="mute" d="M4 4l16 16" /></svg>
+        </button>
+        <button type="button" id="btn-step" class="touch-only" data-label="Hold to walk" aria-label="Hold to walk">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6" /></svg>
+        </button>
+      </nav>
     </main>
-
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

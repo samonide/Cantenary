@@ -39,8 +39,8 @@ describe("Cantenary HTTP & SSE API (§4.2)", () => {
     expect(stateRes.status).toBe(200);
     const body = (await stateRes.json()) as Record<string, unknown>;
     expect(body.count).toBe(48_240);
-    expect(body.targetTotal).toBe(5_000_000);
-    expect(body.pacingSeconds).toBe(600);
+    expect(body.targetTotal).toBe(6_000_000);
+    expect(body.pacingSeconds).toBe(86_400);
     expect(typeof body.serverNow).toBe("string");
     expect(body.latest).toMatchObject({
       stoneId: "S-048240",
@@ -52,7 +52,7 @@ describe("Cantenary HTTP & SSE API (§4.2)", () => {
     expect(svgRes.headers.get("content-type")).toContain("image/svg+xml");
     const svg = await svgRes.text();
     expect(svg).toContain("<svg");
-    expect(svg).toContain("Bay 05");
+    expect(svg).toContain("stones");
   });
 
   it("resumes missed commits on GET /api/stream with Last-Event-ID", async () => {
