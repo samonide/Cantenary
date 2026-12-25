@@ -3,7 +3,7 @@
     "name": "Cantenary",
     "version": 2,
     "startedAt": "2026-12-17T00:00:00Z",
-    "updatedAt": "2026-12-18T01:28:10.295Z",
+    "updatedAt": "2026-12-25T07:33:06.427Z",
     "pacingSeconds": 600,
     "targetTotal": 5000000
   },
@@ -12,25 +12,58 @@
     "seed": 1163,
     "initialCount": 48240
   },
-  "count": 48242,
+  "count": 48275,
   "prng": {
     "algorithm": "mulberry32",
     "seed": 1163,
-    "state": 2285816949
+    "state": 2597946634
   },
   "cursor": {
     "bay": 5,
-    "stepInBay": 2330
+    "stepInBay": 2363
   },
   "latest": {
-    "stoneId": "S-048242",
+    "stoneId": "S-048275",
     "bay": 5,
-    "pier": "North",
+    "pier": "South",
     "type": "Ashlar",
-    "placedAt": "2026-12-18T01:28:10.295Z"
+    "placedAt": "2026-12-25T07:33:06.427Z"
   },
   "committedStones": [
     {"id":"S-048241","tick":48241,"placedAt":"2026-12-17T23:02:12.184Z","bay":5,"pier":"North","part":"Pier North","type":"Ashlar","kind":"pier","position":[-5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.5098,"courseY":3.825}},
-    {"id":"S-048242","tick":48242,"placedAt":"2026-12-18T01:28:10.295Z","bay":5,"pier":"North","part":"Pier North","type":"Ashlar","kind":"pier","position":[-5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.1402,"courseY":3.825}}
+    {"id":"S-048242","tick":48242,"placedAt":"2026-12-18T01:28:10.295Z","bay":5,"pier":"North","part":"Pier North","type":"Ashlar","kind":"pier","position":[-5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.1402,"courseY":3.825}},
+    {"id":"S-048243","tick":48243,"placedAt":"2026-12-18T06:59:18.930Z","bay":5,"pier":"North","part":"Pier North","type":"Ashlar","kind":"pier","position":[-5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.5107,"courseY":3.825}},
+    {"id":"S-048244","tick":48244,"placedAt":"2026-12-18T13:43:16.084Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.6901,"courseY":3.825}},
+    {"id":"S-048245","tick":48245,"placedAt":"2026-12-18T18:26:15.778Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.6331,"courseY":3.825}},
+    {"id":"S-048246","tick":48246,"placedAt":"2026-12-18T22:16:36.815Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.9744,"courseY":3.825}},
+    {"id":"S-048247","tick":48247,"placedAt":"2026-12-19T01:24:05.915Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.4019,"courseY":3.825}},
+    {"id":"S-048248","tick":48248,"placedAt":"2026-12-19T06:40:42.174Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.5672,"courseY":3.825}},
+    {"id":"S-048249","tick":48249,"placedAt":"2026-12-19T12:49:24.706Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.5776,"courseY":3.825}},
+    {"id":"S-048250","tick":48250,"placedAt":"2026-12-19T17:22:27.125Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.5223,"courseY":3.825}},
+    {"id":"S-048251","tick":48251,"placedAt":"2026-12-19T20:24:57.788Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.6331,"courseY":3.825}},
+    {"id":"S-048252","tick":48252,"placedAt":"2026-12-19T23:15:36.658Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.7782,"courseY":3.825}},
+    {"id":"S-048253","tick":48253,"placedAt":"2026-12-20T01:58:16.326Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.2836,"courseY":3.825}},
+    {"id":"S-048254","tick":48254,"placedAt":"2026-12-20T07:42:23.827Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.8091,"courseY":3.825}},
+    {"id":"S-048255","tick":48255,"placedAt":"2026-12-20T13:50:05.416Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.7155,"courseY":3.825}},
+    {"id":"S-048256","tick":48256,"placedAt":"2026-12-20T17:59:18.114Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.2551,"courseY":3.825}},
+    {"id":"S-048257","tick":48257,"placedAt":"2026-12-20T21:17:08.268Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,28.52],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.8074,"courseY":3.825}},
+    {"id":"S-048258","tick":48258,"placedAt":"2026-12-21T00:29:23.816Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.9009,"courseY":3.825}},
+    {"id":"S-048259","tick":48259,"placedAt":"2026-12-21T06:05:36.383Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.7471,"courseY":3.825}},
+    {"id":"S-048260","tick":48260,"placedAt":"2026-12-21T14:57:53.573Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.5886,"courseY":3.825}},
+    {"id":"S-048261","tick":48261,"placedAt":"2026-12-21T22:24:37.880Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.3462,"courseY":3.825}},
+    {"id":"S-048262","tick":48262,"placedAt":"2026-12-22T03:25:54.156Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.2911,"courseY":3.825}},
+    {"id":"S-048263","tick":48263,"placedAt":"2026-12-22T10:37:16.429Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.5031,"courseY":3.825}},
+    {"id":"S-048264","tick":48264,"placedAt":"2026-12-22T17:40:44.990Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.8095,"courseY":3.825}},
+    {"id":"S-048265","tick":48265,"placedAt":"2026-12-22T22:30:00.144Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.5956,"courseY":3.825}},
+    {"id":"S-048266","tick":48266,"placedAt":"2026-12-23T02:49:10.700Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.2231,"courseY":3.825}},
+    {"id":"S-048267","tick":48267,"placedAt":"2026-12-23T09:13:57.616Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.1098,"courseY":3.825}},
+    {"id":"S-048268","tick":48268,"placedAt":"2026-12-23T16:41:06.333Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.3421,"courseY":3.825}},
+    {"id":"S-048269","tick":48269,"placedAt":"2026-12-23T21:37:42.116Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.5784,"courseY":3.825}},
+    {"id":"S-048270","tick":48270,"placedAt":"2026-12-24T01:52:50.472Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.8685,"courseY":3.825}},
+    {"id":"S-048271","tick":48271,"placedAt":"2026-12-24T08:08:31.434Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.5371,"courseY":3.825}},
+    {"id":"S-048272","tick":48272,"placedAt":"2026-12-24T15:39:53.235Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.1537,"courseY":3.825}},
+    {"id":"S-048273","tick":48273,"placedAt":"2026-12-24T20:51:31.973Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.0901,"courseY":3.825}},
+    {"id":"S-048274","tick":48274,"placedAt":"2026-12-25T01:00:36.491Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[4.49,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.0748,"courseY":3.825}},
+    {"id":"S-048275","tick":48275,"placedAt":"2026-12-25T07:33:06.427Z","bay":5,"pier":"South","part":"Pier South","type":"Ashlar","kind":"pier","position":[5.11,3.825,29.08],"size":[0.6,0.35,0.54],"rotation":[0,0,0],"material":{"variant":0.7166,"courseY":3.825}}
   ]
 }
