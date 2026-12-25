@@ -386,11 +386,14 @@ export class WinterScene {
       c.position.set(Math.sin(a) * r, 8, -25 + Math.cos(a) * r);
       c.lookAt(0, 24, -35);
     } else if (this.view === "mason") {
+      // close on the work; draw back and look up as the mason crosses to the crane
+      const mx = this.workshop.mason.root.position.x;
+      const away = THREE.MathUtils.smoothstep(mx, -5, 2.5);
       const a = 0.16 + this.orbit + drift * 0.08;
-      const r = narrow ? 9 : 6.2;
-      const x = -2.6 + (this.workshop.mason.root.position.x + 2.6) * 0.45;
-      c.position.set(x + Math.sin(a) * r, 1.75, z - 0.4 + Math.cos(a) * r);
-      c.lookAt(x, 1.75, z - 1.2);
+      const r = THREE.MathUtils.lerp(narrow ? 6 : 3.9, narrow ? 10 : 7, away);
+      const x = THREE.MathUtils.lerp(mx + 0.55, -0.4, away);
+      c.position.set(x + Math.sin(a) * r, 1.7, z + 0.4 + Math.cos(a) * r);
+      c.lookAt(x, THREE.MathUtils.lerp(1.2, 2.2, away), z + 0.2);
     } else {
       const row = GRAVE_Z - Math.min(3, Number(this.graves.userData.count ?? 0)) * 1.2;
       const a = this.orbit * 0.4 + drift * 0.03;

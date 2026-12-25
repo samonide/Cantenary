@@ -5,7 +5,16 @@ import { KIND, beam, block, group, mesh, span } from "./parts.js";
 
 export type WorkshopSound = "chisel" | "hoist" | "set";
 
+/** Where the mason stands to work, sits to eat, and turns on the way to the wheel. */
 const BANKER = new THREE.Vector3(-5.2, 0, 0.55);
+const STAND_BACK = 0.18;
+const SEAT = new THREE.Vector3(-5.55, 0, -0.2);
+const CORNER = new THREE.Vector3(-4.98, 0, -0.65);
+/** The block being dressed: it sits on the trestle, a little ahead of the mason. */
+export const BANKER_STONE = {
+  centre: new THREE.Vector3(BANKER.x + 0.98, 0.78, BANKER.z),
+  size: new THREE.Vector3(0.7, 0.55, 1.15),
+};
 const WINCH = new THREE.Vector3(2.7, 0, -0.6);
 const MAST_X = 3.1;
 const MAST_Z = -2.3;
@@ -21,12 +30,17 @@ const SEATED = 14;
 const LINGERED = 16;
 export const HOIST_SECONDS = 21;
 
-/** The quiet round between stones: carve, eat, look up. */
+/** The quiet round between stones: carve, step to the stool and eat, look up. */
 const IDLE_ROUND = 78;
+const SIT_AT = 44;
+const RISE_AT = 56.5;
+const STEP = 1.5;
 function idleActivity(t: number): Activity {
   const k = t % IDLE_ROUND;
-  if (k < 44) return "carving";
-  if (k < 58) return "resting";
+  if (k < SIT_AT) return "carving";
+  if (k < SIT_AT + STEP) return "walking";
+  if (k < RISE_AT) return "resting";
+  if (k < RISE_AT + STEP) return "walking";
   if (k < 66) return "looking";
   return "carving";
 }
@@ -58,16 +72,18 @@ export class Workshop {
   constructor() {
     const fixed = group(this.root);
     this.mason = new Mason(this.root);
+    this.mason.root.position.copy(BANKER);
+    this.mason.root.rotation.y = Math.PI / 2;
 
     // banker: the stone being dressed, on its trestle, with a stool behind
-    mesh(fixed, block(1.15, 0.55, 0.7), KIND.STONE, [BANKER.x + 0.78, 0.78, BANKER.z], [0, Math.PI / 2, 0]);
+    mesh(fixed, block(1.15, 0.55, 0.7), KIND.STONE, BANKER_STONE.centre.toArray(), [0, Math.PI / 2, 0]);
     for (const a of [-0.45, 0.45]) {
       for (const b of [-0.24, 0.24]) {
-        beam(fixed, [BANKER.x + 0.78 + b * 1.2, 0, BANKER.z + a * 1.15], [BANKER.x + 0.78 + b, 0.5, BANKER.z + a], 0.05);
+        beam(fixed, [BANKER_STONE.centre.x + b * 1.2, 0, BANKER.z + a * 1.15], [BANKER_STONE.centre.x + b, 0.5, BANKER.z + a], 0.05);
       }
     }
-    mesh(fixed, block(0.5, 0.09, 0.4, 0.02), KIND.WOOD, [BANKER.x - 0.12, 0.45, BANKER.z]);
-    for (const a of [-0.18, 0.18]) beam(fixed, [BANKER.x - 0.12 + a, 0, BANKER.z], [BANKER.x - 0.12 + a, 0.43, BANKER.z], 0.04);
+    mesh(fixed, block(0.4, 0.09, 0.4, 0.02), KIND.WOOD, [SEAT.x, 0.45, SEAT.z]);
+    for (const a of [-0.14, 0.14]) beam(fixed, [SEAT.x + a, 0, SEAT.z], [SEAT.x + a, 0.43, SEAT.z], 0.04);
     for (let i = 0; i < 9; i++) {
       mesh(fixed, new THREE.DodecahedronGeometry(0.04 + 0.007 * ((i * 37) % 10)), KIND.STONE, [
         BANKER.x + 0.3 + ((i * 53) % 14) / 10, 0.05, BANKER.z + 0.55 + ((i * 29) % 8) / 10,
@@ -158,22 +174,39 @@ export class Workshop {
       ? { carving: "dressing the next stone", resting: "resting", looking: "looking up", walking: "", winding: "" }[activity]
       : k < WALKED ? "walking to the wheel" : k < SEATED ? "a stone is rising" : "set";
 
-    this.placeMason(k, activity);
+    this.placeMason(k, activity, dt);
     if (this.mason.pose(activity, this.clock, dt)) this.strike();
     this.updateHoist(k, slot, dt);
     this.updateChips(dt);
   }
 
-  private placeMason(k: number, activity: Activity): void {
+  private placeMason(k: number, activity: Activity, dt: number): void {
     const man = this.mason.root;
-    const walk = k < 0 ? 0 : k < LINGERED ? ease(k / WALKED) : 1 - ease((k - LINGERED) / (HOIST_SECONDS - LINGERED));
-    man.position.lerpVectors(BANKER, WINCH, walk);
-    if (activity === "walking") {
-      const dir = WINCH.clone().sub(BANKER).multiplyScalar(k >= LINGERED ? -1 : 1);
-      man.rotation.y = Math.atan2(dir.x, dir.z);
+    const target = BANKER.clone();
+    let yaw = Math.PI / 2;
+    if (k >= 0) {
+      const walk = k < LINGERED ? ease(k / WALKED) : 1 - ease((k - LINGERED) / (HOIST_SECONDS - LINGERED));
+      // round the back of the banker, not through it
+      const first = BANKER.distanceTo(CORNER);
+      const length = first + CORNER.distanceTo(WINCH);
+      const gone = walk * length;
+      if (gone < first) target.lerp(CORNER, gone / first);
+      else target.lerpVectors(CORNER, WINCH, (gone - first) / (length - first));
+      yaw = Math.PI;
     } else {
-      man.rotation.y = k >= 0 ? Math.PI : Math.PI / 2;
+      const t = this.clock % IDLE_ROUND;
+      const sat = t < SIT_AT || t >= RISE_AT + STEP ? 0 : ease((t - SIT_AT) / STEP) * (1 - ease((t - RISE_AT) / STEP));
+      // off the work they stand back from the block, so their arms can fall clear of it
+      if (activity !== "carving") target.x -= STAND_BACK;
+      target.lerp(SEAT, sat);
+      if (activity === "resting") yaw = 0;
     }
+    const step = target.clone().sub(man.position);
+    if (activity === "walking" && step.lengthSq() > 1e-6) yaw = Math.atan2(step.x, step.z);
+    // stepping in is slower than raising the tools; stepping back is quick
+    man.position.addScaledVector(step, 1 - Math.exp(-dt * (activity === "carving" ? 3.5 : 14)));
+    const swing = Math.atan2(Math.sin(yaw - man.rotation.y), Math.cos(yaw - man.rotation.y));
+    man.rotation.y += swing * (1 - Math.exp(-dt * 9));
   }
 
   private updateHoist(k: number, slot: number, dt: number): void {
@@ -211,9 +244,12 @@ export class Workshop {
   }
 
   private strike(): void {
+    const at = this.mason.contact;
+    const x = BANKER.x + at.z;
+    const z = BANKER.z - at.x;
     const positions = this.chips.geometry.getAttribute("position") as THREE.BufferAttribute;
     this.chipVelocity.forEach((v, i) => {
-      positions.setXYZ(i, BANKER.x + 0.5, 1.08, BANKER.z + 0.1);
+      positions.setXYZ(i, x, at.y + 0.02, z);
       v.set(Math.random() - 0.5, Math.random() * 0.9, -Math.random() * 0.6).multiplyScalar(1.6);
     });
     this.onSound("chisel");

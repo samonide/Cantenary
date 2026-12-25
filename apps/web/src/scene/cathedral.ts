@@ -14,6 +14,17 @@ const M = (x,y,z,ry=0) => new THREE.Matrix4().makeRotationY(ry).setPosition(x,y,
 const box = (w,h,d,x,y,z,ry=0,e=true) => add(new THREE.BoxGeometry(w,h,d), M(x,y,z,ry), e);
 const prism = (r0,r1,h,n,x,y,z,e=true) => add(new THREE.CylinderGeometry(r1,r0,h,n,1,false), M(x,y+h/2,z), e);
 
+/* A flat shape given thickness, centred on z unless `from` says otherwise. The faces are
+   built here because three 0.175 leaves them off ExtrudeGeometry when bevels are disabled. */
+function slab(shape, depth, m, from = -depth/2){
+  add(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled:false }).translate(0,0,from), m);
+  add(new THREE.ShapeGeometry(shape).translate(0,0,from+depth), m);
+  const back = new THREE.ShapeGeometry(shape).toNonIndexed().translate(0,0,from);
+  const p = back.attributes.position.array;
+  for(let t=0;t<p.length;t+=9) for(let k=0;k<3;k++) [p[t+3+k], p[t+6+k]] = [p[t+6+k], p[t+3+k]]; // face outward
+  add(back, m);
+}
+
 /* pointed arch outline: half width a, springing s, apex s+rise */
 function archPts(a, s, rise, n=10){
   const c = (rise*rise - a*a)/(2*a), r = a + c, th = Math.atan2(rise, c), out = [];
@@ -32,7 +43,7 @@ function wall(w, h, depth, holes, m){
   const s = new THREE.Shape();
   s.moveTo(-w/2,0); s.lineTo(w/2,0); s.lineTo(w/2,h); s.lineTo(-w/2,h); s.closePath();
   s.holes = holes;
-  add(new THREE.ExtrudeGeometry(s, { depth, bevelEnabled:false }).translate(0,0,-depth/2), m);
+  slab(s, depth, m);
 }
 /* nested moulding ring around an opening */
 function moulding(cx, base, a, s, rise, thick, depth, m){
@@ -43,7 +54,7 @@ function moulding(cx, base, a, s, rise, thick, depth, m){
   sh.lineTo(cx+a+thick, base); sh.lineTo(cx+a, base);
   [...i].reverse().forEach(([x,y]) => sh.lineTo(cx+x,y));
   sh.lineTo(cx-a, base); sh.closePath();
-  add(new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled:false }).translate(0,0,-depth/2), m);
+  slab(sh, depth, m);
 }
 function rib(a, b, rise, r=.45){
   const pts = [];
@@ -131,7 +142,7 @@ for(const x of [-W,W]) for(const z of [-14*B,-17*B]) pinnacle(x,130,z,2.2);
   for(const r of [9.5,6,2.5]) add(new THREE.TorusGeometry(r,.45,5,32), M(0,61,9));
   for(let k=0;k<12;k++){ const g=new THREE.BoxGeometry(.4,7,.6).translate(0,6,0).rotateZ(k*Math.PI/6); add(g,M(0,61,9),false); }
   const g = new THREE.Shape(); g.moveTo(-18,0); g.lineTo(18,0); g.lineTo(0,26); g.closePath();
-  add(new THREE.ExtrudeGeometry(g,{depth:2,bevelEnabled:false}), M(0,78,6));
+  slab(g, 2, M(0,78,6), 0);
   for(const sd of [-1,1]){
     const x = sd*27;
     for(const [y,h,w] of [[76,40,18],[116,36,15]]){

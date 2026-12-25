@@ -23,7 +23,54 @@ function folds(profile: [number, number][], count: number, depth: number): THREE
 }
 
 const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-const STRIKE_PERIOD = 1.25;
+
+/* The work, in the mason's own frame: a few blows, then a look and a new spot for the chisel. */
+const BEAT = 1.15;
+const BLOWS = 6;
+const CYCLE = BEAT * BLOWS + 2.6;
+const IMPACT = 0.84;
+const SPOTS = [[-0.1, 0.8], [-0.03, 0.84], [-0.14, 0.79], [0.0, 0.8]] as const;
+const STONE_TOP = 1.06;
+const UPPER = 0.31;
+const FORE = 0.33;
+const HANDLE = 0.22;
+const DOWN = new THREE.Vector3(0, -1, 0);
+const UP = new THREE.Vector3(0, 1, 0);
+const AHEAD = new THREE.Vector3(0, 0, 1);
+const CHISEL_AXIS = new THREE.Vector3(0, 0.9, -0.44).normalize();
+const HANDLE_LOW = new THREE.Vector3(-0.7, 0, 0.71);
+const HANDLE_HIGH = new THREE.Vector3(-0.2, 0.85, 0.45);
+
+/** How high the mallet is, 0 on the chisel to 1 at the top of the swing. */
+function swing(phase: number): number {
+  if (phase < 0.62) return ease(phase / 0.62);
+  if (phase < 0.72) return 1;
+  if (phase < IMPACT) return 1 - ((phase - 0.72) / (IMPACT - 0.72)) ** 2;
+  return 0.05 * Math.sin(((phase - IMPACT) / (1 - IMPACT)) * Math.PI);
+}
+
+type Arm = { shoulder: THREE.Group; elbow: THREE.Group };
+
+/** Two-bone reach: turns shoulder and elbow so the hand arrives at `target` (torso frame). */
+function reach(arm: Arm, side: number, target: THREE.Vector3, k: number): void {
+  const along = target.clone().sub(arm.shoulder.position);
+  const distance = THREE.MathUtils.clamp(along.length(), Math.abs(UPPER - FORE) + 0.01, UPPER + FORE - 0.005);
+  along.normalize();
+  const pole = new THREE.Vector3(side * 0.9, -0.15, -0.45);
+  pole.addScaledVector(along, -pole.dot(along)).normalize();
+  const bend = Math.acos(THREE.MathUtils.clamp((UPPER ** 2 + distance ** 2 - FORE ** 2) / (2 * UPPER * distance), -1, 1));
+  const upper = along.clone().multiplyScalar(Math.cos(bend)).addScaledVector(pole, Math.sin(bend));
+  const fore = along.multiplyScalar(distance).addScaledVector(upper, -UPPER).normalize();
+  const shoulder = new THREE.Quaternion().setFromUnitVectors(DOWN, upper);
+  const elbow = shoulder.clone().invert().multiply(new THREE.Quaternion().setFromUnitVectors(DOWN, fore));
+  arm.shoulder.quaternion.slerp(shoulder, k);
+  arm.elbow.quaternion.slerp(elbow, k);
+}
+
+/** Eases a joint toward a pose given as forward/sideways angles. */
+function turn(joint: THREE.Object3D, x: number, z: number, k: number): void {
+  joint.quaternion.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(x, 0, z)), k);
+}
 
 export class Mason {
   readonly root: THREE.Group;
@@ -31,9 +78,12 @@ export class Mason {
   private readonly torso: THREE.Group;
   private readonly head: THREE.Group;
   private readonly legs: { hip: THREE.Group; knee: THREE.Group }[];
-  private readonly arms: { shoulder: THREE.Group; elbow: THREE.Group }[];
+  private readonly arms: Arm[];
   private readonly beard: THREE.Mesh;
-  private readonly tools: THREE.Object3D[];
+  private readonly mallet: THREE.Group;
+  private readonly chisel: THREE.Group;
+  /** Where the chisel meets the stone, in the mason's own frame. */
+  readonly contact = new THREE.Vector3(SPOTS[0][0], STONE_TOP, SPOTS[0][1]);
   private stoop = 0;
   private beat = -1;
 
@@ -74,12 +124,11 @@ export class Mason {
       mesh(elbow, new THREE.SphereGeometry(0.052, 10, 8), KIND.LINEN, [0, -0.33, 0]);
       return { shoulder, elbow };
     });
-    const mallet = group(this.arms[1]!.elbow, [0, -0.33, 0]);
-    beam(mallet, [0, 0, 0], [0, 0, 0.24], 0.018);
-    mesh(mallet, new THREE.CylinderGeometry(0.07, 0.07, 0.14, 12), KIND.WOOD, [0, 0, 0.26], [0, 0, Math.PI / 2]);
-    const chisel = group(this.arms[0]!.elbow, [0, -0.33, 0]);
-    beam(chisel, [0, 0.04, 0.02], [0, -0.2, 0.08], 0.014, KIND.LINEN);
-    this.tools = [mallet, chisel];
+    this.mallet = group(this.root);
+    beam(this.mallet, [0, 0, -0.05], [0, 0, HANDLE], 0.018);
+    mesh(this.mallet, new THREE.CylinderGeometry(0.065, 0.065, 0.14, 12), KIND.WOOD, [0, 0, HANDLE]);
+    this.chisel = group(this.root);
+    beam(this.chisel, [0, 0, 0], [0, 0.25, 0], 0.014, KIND.LINEN);
   }
 
   /** Age bends the back and whitens the beard. */
@@ -108,23 +157,31 @@ export class Mason {
       to(leg.knee, sitting ? 1.45 : activity === "walking" ? Math.max(0, -Math.cos(time * 6.4) * side) * 0.8 : 0);
     });
 
-    const lean = { carving: 0.3, winding: 0.16 + Math.sin(time * 2.6) * 0.09, walking: 0.06, resting: 0.12, looking: -0.08 }[activity];
-    to(this.torso, lean + this.stoop);
-    const nod = { carving: 0.28, winding: -0.45, walking: 0.05, resting: 0.3, looking: -0.6 }[activity];
+    const working = activity === "carving";
+    const cycle = time % CYCLE;
+    const pausing = working && cycle >= BEAT * BLOWS;
+    const phase = (cycle / BEAT) % 1;
+    const lift = pausing ? 0 : swing(phase);
+    const blow = !pausing && phase >= IMPACT ? 1 - (phase - IMPACT) / (1 - IMPACT) : 0;
+
+    const lean = {
+      carving: 0.42 + (pausing ? 0.12 : blow * 0.035 - lift * 0.05),
+      winding: 0.16 + Math.sin(time * 2.6) * 0.09,
+      walking: 0.06,
+      resting: 0.12,
+      looking: -0.08,
+    }[activity];
+    to(this.torso, lean + this.stoop * (working ? 0.5 : 1));
+    const nod = { carving: pausing ? 0.45 : 0.3, winding: -0.45, walking: 0.05, resting: 0.3, looking: -0.6 }[activity];
     to(this.head, nod - this.stoop * 0.5);
 
-    for (const tool of this.tools) tool.visible = activity === "carving";
-    const [left, right] = this.arms as [Mason["arms"][number], Mason["arms"][number]];
+    this.mallet.visible = this.chisel.visible = working;
+    const [left, right] = this.arms as [Arm, Arm];
 
-    if (activity === "carving") {
-      const phase = (time / STRIKE_PERIOD) % 1;
-      const lift = phase < 0.75 ? ease(phase / 0.75) : 1 - ease((phase - 0.75) / 0.09);
-      to(right.shoulder, -0.55 - lift * 0.75, 0.12, 0.6);
-      to(right.elbow, -0.75 - lift * 0.8, 0, 0.6);
-      to(left.shoulder, -0.7, 0.18);
-      to(left.elbow, -0.8);
-      const beat = Math.floor(time / STRIKE_PERIOD);
-      if (beat !== this.beat && phase > 0.84) {
+    if (working) {
+      this.work(time, cycle, lift, blow, left, right, 1 - Math.exp(-dt * 30));
+      const beat = Math.floor(time / CYCLE) * BLOWS + Math.floor(cycle / BEAT);
+      if (!pausing && beat !== this.beat && phase >= IMPACT) {
         this.beat = beat;
         return true;
       }
@@ -135,18 +192,50 @@ export class Mason {
       const side = i ? 1 : -1;
       if (activity === "winding") {
         const q = time * 2.6 + i * Math.PI;
-        to(arm.shoulder, -1.15 + Math.sin(q) * 0.35, -side * 0.08);
-        to(arm.elbow, -0.55 + Math.cos(q) * 0.35);
+        turn(arm.shoulder, -1.15 + Math.sin(q) * 0.35, -side * 0.08, blend);
+        turn(arm.elbow, -0.55 + Math.cos(q) * 0.35, 0, blend);
       } else if (sitting) {
         // one hand lifts bread now and then
         const eat = i === 1 ? Math.max(0, Math.sin(time * 1.1)) : 0;
-        to(arm.shoulder, -0.45 - eat * 0.5, -side * 0.12);
-        to(arm.elbow, -0.8 - eat * 1.3);
+        turn(arm.shoulder, -0.45 - eat * 0.5, -side * 0.12, blend);
+        turn(arm.elbow, -0.8 - eat * 1.3, 0, blend);
       } else {
-        to(arm.shoulder, gait * 0.4 * side, side * 0.1);
-        to(arm.elbow, -0.2);
+        turn(arm.shoulder, gait * 0.4 * side, side * 0.1, blend);
+        turn(arm.elbow, -0.2, 0, blend);
       }
     });
     return false;
+  }
+
+  /** Places chisel and mallet on the stone, then reaches both hands to them. */
+  private work(time: number, cycle: number, lift: number, blow: number, left: Arm, right: Arm, k: number): void {
+    const spot = Math.floor(time / CYCLE);
+    const from = SPOTS[spot % SPOTS.length]!;
+    const next = SPOTS[(spot + 1) % SPOTS.length]!;
+    const pause = Math.max(0, cycle - BEAT * BLOWS) / (CYCLE - BEAT * BLOWS);
+    const shift = ease(pause * 2 - 0.6);
+    const hop = Math.sin(Math.PI * shift) * 0.07;
+    this.contact.set(from[0] + (next[0] - from[0]) * shift, STONE_TOP, from[1] + (next[1] - from[1]) * shift);
+
+    this.chisel.position.copy(this.contact);
+    this.chisel.position.y += hop - blow * 0.008;
+    this.chisel.quaternion.setFromUnitVectors(UP, CHISEL_AXIS);
+    const grip = this.chisel.position.clone().addScaledVector(CHISEL_AXIS, 0.15);
+
+    // between runs of blows the mallet is let down to one side
+    const down = ease(Math.min(pause * 5, (1 - pause) * 5));
+    const head = this.chisel.position.clone().addScaledVector(CHISEL_AXIS, 0.25);
+    head.x += lift * 0.28 + down * 0.28;
+    head.y += 0.07 + lift * 0.42 - down * 0.14;
+    head.z -= lift * 0.1 + down * 0.12;
+    const handle = HANDLE_LOW.clone().lerp(HANDLE_HIGH, lift).normalize();
+    const hand = head.clone().addScaledVector(handle, -HANDLE);
+    this.mallet.position.copy(hand);
+    this.mallet.quaternion.setFromUnitVectors(AHEAD, handle);
+
+    const inverse = this.torso.quaternion.clone().invert();
+    const toTorso = (point: THREE.Vector3) => point.sub(this.body.position).sub(this.torso.position).applyQuaternion(inverse);
+    reach(left, -1, toTorso(grip), k);
+    reach(right, 1, toTorso(hand), k);
   }
 }

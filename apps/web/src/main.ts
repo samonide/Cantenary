@@ -3,7 +3,7 @@ import "@fontsource/eb-garamond/400.css";
 import "@fontsource/eb-garamond/400-italic.css";
 import { NaveAudioEngine } from "./audio-engine.js";
 import { awayMessage, daylightAt, fractionalYear, gravesAt, masonAt, seasonOf, type Visit } from "./chronicle.js";
-import { formatCountdown } from "./hud-helpers.js";
+import { formatCountdown, nextStoneAt } from "./hud-helpers.js";
 import { WinterScene, type View } from "./scene/winter-scene.js";
 import "./style.css";
 import { startWorldClient } from "./world-client.js";
@@ -25,6 +25,7 @@ const audioButton = byId<HTMLButtonElement>("btn-audio");
 const stepButton = byId<HTMLButtonElement>("btn-step");
 const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-view]"));
 
+const touch = window.matchMedia("(pointer: coarse)").matches;
 const params = new URLSearchParams(window.location.search);
 const numbers = new Intl.NumberFormat("en-US");
 const audio = new NaveAudioEngine();
@@ -67,7 +68,7 @@ function noteText(latest: number): string {
   const year = currentYear();
   if (view === "walk") {
     const metres = scene?.metresIn ?? 0;
-    return metres > 0 ? `${metres} metres in. Where the stone stops, keep going.` : "Drag to look. W A S D to walk in.";
+    return metres > 0 ? `${metres} metres in. Where the stone stops, keep going.` : touch ? "Drag to look. Hold the arrow to walk in." : "Drag to look. W A S D to walk in.";
   }
   if (view === "field") return "This is all there is, so far.";
   if (view === "mason") {
@@ -82,7 +83,7 @@ function noteText(latest: number): string {
 function tick(): void {
   if (!world || document.hidden) return;
   note.textContent = noteText(world.count);
-  const due = Date.parse(world.latest.placedAt) + world.meta.pacingSeconds * 1000;
+  const due = nextStoneAt(Date.parse(world.latest.placedAt), world.meta.pacingSeconds);
   next.textContent = formatCountdown(due, nowMs()).replace("Next in", "Next stone in");
 }
 

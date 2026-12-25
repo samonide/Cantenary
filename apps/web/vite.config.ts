@@ -35,6 +35,7 @@ export default defineConfig(({ command }) => ({
     target: "es2022",
     sourcemap: false,
     // Three.js changes rarely: its own chunk stays cached across deploys.
+    chunkSizeWarningLimit: 550,
     rollupOptions: { output: { manualChunks: { three: ["three"] } } },
   },
 }));

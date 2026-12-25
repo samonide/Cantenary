@@ -26,3 +26,14 @@ export function formatCountdown(nextAtMs: number, serverNowMs: number): string {
   }
   return `Next in ${mm}:${ss}`;
 }
+
+/** The daily tick (.github/workflows/tick.yml) runs at this hour, UTC. */
+const TICK_HOUR = 6;
+const DAY_MS = 86_400_000;
+
+/** When the next stone is due: the next daily tick, or `pacingSeconds` on for a faster world. */
+export function nextStoneAt(lastPlacedAtMs: number, pacingSeconds: number): number {
+  if (pacingSeconds * 1000 !== DAY_MS) return lastPlacedAtMs + pacingSeconds * 1000;
+  const tick = new Date(lastPlacedAtMs).setUTCHours(TICK_HOUR, 0, 0, 0);
+  return tick > lastPlacedAtMs ? tick : tick + DAY_MS;
+}
