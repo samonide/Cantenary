@@ -1,14 +1,15 @@
 /** Banker, unfinished pier, scaffold, crane and the daily hoist. */
 import * as THREE from "three";
 import { Mason, type Activity } from "./mason.js";
+import { lump, seeded } from "./land.js";
 import { KIND, beam, block, group, mesh, span } from "./parts.js";
 
 export type WorkshopSound = "chisel" | "hoist" | "set";
 
-/** Where the mason stands to work, sits to eat, and turns on the way to the wheel. */
+/** Where the mason stands to work, stops to rest by the lantern, and turns on the way to the wheel. */
 const BANKER = new THREE.Vector3(-5.2, 0, 0.55);
 const STAND_BACK = 0.18;
-const SEAT = new THREE.Vector3(-5.55, 0, -0.2);
+const ASIDE = new THREE.Vector3(-5.55, 0, -0.2);
 const CORNER = new THREE.Vector3(-4.98, 0, -0.65);
 /** The block being dressed: it sits on the trestle, a little ahead of the mason. */
 export const BANKER_STONE = {
@@ -19,18 +20,18 @@ const WINCH = new THREE.Vector3(2.7, 0, -0.6);
 const MAST_X = 3.1;
 const MAST_Z = -2.3;
 const TOP_Y = 4.3;
-const SEAT_Y = 0.29 + 4 * 0.58;
+const ASIDE_Y = 0.29 + 4 * 0.58;
 const slotX = (slot: number) => -1.66 + slot * 1.08;
 
 /** Seconds into a hoist at which each thing happens. */
 const WALKED = 4;
 const LIFTED = 10;
 const ACROSS = 12;
-const SEATED = 14;
+const ASIDEED = 14;
 const LINGERED = 16;
 export const HOIST_SECONDS = 21;
 
-/** The quiet round between stones: carve, step to the stool and eat, look up. */
+/** The quiet round between stones: carve, step aside to rest, look up. */
 const IDLE_ROUND = 78;
 const SIT_AT = 44;
 const RISE_AT = 56.5;
@@ -75,28 +76,31 @@ export class Workshop {
     this.mason.root.position.copy(BANKER);
     this.mason.root.rotation.y = Math.PI / 2;
 
-    // banker: the stone being dressed, on its trestle, with a stool behind
-    mesh(fixed, block(1.15, 0.55, 0.7), KIND.STONE, BANKER_STONE.centre.toArray(), [0, Math.PI / 2, 0]);
+    // banker: the stone being dressed, on its trestle
+    mesh(fixed, block(1.15, 0.55, 0.7, 0.02), KIND.STONE, BANKER_STONE.centre.toArray(), [0, Math.PI / 2, 0]);
     for (const a of [-0.45, 0.45]) {
       for (const b of [-0.24, 0.24]) {
         beam(fixed, [BANKER_STONE.centre.x + b * 1.2, 0, BANKER.z + a * 1.15], [BANKER_STONE.centre.x + b, 0.5, BANKER.z + a], 0.05);
       }
     }
-    mesh(fixed, block(0.4, 0.09, 0.4, 0.02), KIND.WOOD, [SEAT.x, 0.45, SEAT.z]);
-    for (const a of [-0.14, 0.14]) beam(fixed, [SEAT.x + a, 0, SEAT.z], [SEAT.x + a, 0.43, SEAT.z], 0.04);
-    for (let i = 0; i < 9; i++) {
-      mesh(fixed, new THREE.DodecahedronGeometry(0.04 + 0.007 * ((i * 37) % 10)), KIND.STONE, [
-        BANKER.x + 0.3 + ((i * 53) % 14) / 10, 0.05, BANKER.z + 0.55 + ((i * 29) % 8) / 10,
-      ]);
+    // spoil: thick under the banker, thinning out
+    const random = seeded(9);
+    for (let i = 0; i < 70; i++) {
+      const a = random() * Math.PI * 2;
+      const r = random() ** 0.7 * 1.5;
+      const size = 0.018 + random() ** 5 * 0.08;
+      mesh(fixed, lump(size, random), KIND.STONE, [BANKER_STONE.centre.x + Math.cos(a) * r, size * 0.3, BANKER.z + 0.25 + Math.sin(a) * r * 0.8], [0, a, 0]);
     }
 
     // the pier being raised
     for (let course = 0; course < 4; course++) {
       for (let i = 0; i < 4 - (course % 2); i++) {
-        mesh(fixed, block(1.04, 0.56, 0.95), KIND.STONE, [-2.2 + i * 1.08 + (course % 2) * 0.54, 0.29 + course * 0.58, -3]);
+        mesh(fixed, block(1.06, 0.57, 0.95, 0.018), KIND.STONE, [-2.2 + i * 1.08 + (course % 2) * 0.54, 0.29 + course * 0.58, -3]);
       }
+      // half blocks close the ends of every other course
+      if (course % 2) for (const x of [-2.47, 1.31]) mesh(fixed, block(0.52, 0.57, 0.95, 0.018), KIND.STONE, [x, 0.29 + course * 0.58, -3]);
     }
-    this.slots = [0, 1, 2].map((i) => mesh(this.root, block(1.04, 0.56, 0.95), KIND.STONE, [slotX(i), SEAT_Y, -3]));
+    this.slots = [0, 1, 2].map((i) => mesh(this.root, block(1.06, 0.57, 0.95, 0.018), KIND.STONE, [slotX(i), ASIDE_Y, -3]));
 
     // scaffold and ladder
     for (const x of [-2.9, -0.4, 1.7]) for (const z of [-3.75, -4.9]) beam(fixed, [x, 0, z], [x, 4.6, z], 0.07);
@@ -118,7 +122,7 @@ export class Workshop {
     mesh(this.wheel, new THREE.TorusGeometry(0.72, 0.055, 8, 32), KIND.WOOD);
     for (let i = 0; i < 4; i++) mesh(this.wheel, new THREE.BoxGeometry(1.44, 0.06, 0.06), KIND.WOOD, [0, 0, 0], [0, 0, (i * Math.PI) / 4]);
     beam(fixed, [WINCH.x, 1.05, -1.35], [MAST_X, 1.05, MAST_Z], 0.07);
-    this.load = mesh(this.root, block(1.04, 0.56, 0.95), KIND.STONE);
+    this.load = mesh(this.root, block(1.04, 0.56, 0.95, 0.025), KIND.LOAD);
     this.rope = mesh(this.root, new THREE.CylinderGeometry(0.018, 0.018, 1, 5), KIND.LINEN);
     this.slings = [0, 1].map(() => mesh(this.root, new THREE.CylinderGeometry(0.014, 0.014, 1, 4), KIND.LINEN));
 
@@ -126,7 +130,7 @@ export class Workshop {
 
     const positions = new THREE.BufferAttribute(new Float32Array(CHIPS * 3), 3);
     const chipGeometry = new THREE.BufferGeometry().setAttribute("position", positions);
-    this.chips = new THREE.Points(chipGeometry, new THREE.PointsMaterial({ color: 0xbbbbbb, size: 0.045 }));
+    this.chips = new THREE.Points(chipGeometry, new THREE.PointsMaterial({ color: 0xbbbbbb, size: 0.02 }));
     this.chips.frustumCulled = false;
 
     this.moving = [this.mason.root, this.wheel, this.load, this.rope, ...this.slings, ...this.slots];
@@ -160,19 +164,19 @@ export class Workshop {
     }
     const hoisting = k >= 0;
     const slot = (this.count - 1) % 3;
-    const laid = !hoisting || k >= SEATED;
+    const laid = !hoisting || k >= ASIDEED;
     this.slots.forEach((s, i) => (s.visible = i < slot || (i === slot && laid)));
 
     const activity: Activity = !hoisting
       ? idleActivity(this.clock)
       : k < WALKED || k >= LINGERED
         ? "walking"
-        : k < SEATED
+        : k < ASIDEED
           ? "winding"
           : "looking";
     this.stage = !hoisting
       ? { carving: "dressing the next stone", resting: "resting", looking: "looking up", walking: "", winding: "" }[activity]
-      : k < WALKED ? "walking to the wheel" : k < SEATED ? "a stone is rising" : "set";
+      : k < WALKED ? "walking to the wheel" : k < ASIDEED ? "a stone is rising" : "set";
 
     this.placeMason(k, activity, dt);
     if (this.mason.pose(activity, this.clock, dt)) this.strike();
@@ -198,8 +202,8 @@ export class Workshop {
       const sat = t < SIT_AT || t >= RISE_AT + STEP ? 0 : ease((t - SIT_AT) / STEP) * (1 - ease((t - RISE_AT) / STEP));
       // off the work they stand back from the block, so their arms can fall clear of it
       if (activity !== "carving") target.x -= STAND_BACK;
-      target.lerp(SEAT, sat);
-      if (activity === "resting") yaw = 0;
+      target.lerp(ASIDE, sat);
+      if (activity === "resting") yaw = -0.9;
     }
     const step = target.clone().sub(man.position);
     if (activity === "walking" && step.lengthSq() > 1e-6) yaw = Math.atan2(step.x, step.z);
@@ -210,7 +214,7 @@ export class Workshop {
   }
 
   private updateHoist(k: number, slot: number, dt: number): void {
-    const onHook = k >= 0 && k < SEATED;
+    const onHook = k >= 0 && k < ASIDEED;
     const tx = slotX(slot);
     let x = 0.9;
     let y = 0.29;
@@ -220,7 +224,7 @@ export class Workshop {
       x += (tx - x) * ease((k - LIFTED) / (ACROSS - LIFTED));
     } else if (k >= ACROSS) {
       x = tx;
-      y = TOP_Y + (SEAT_Y - TOP_Y) * ease((k - ACROSS) / (SEATED - ACROSS));
+      y = TOP_Y + (ASIDE_Y - TOP_Y) * ease((k - ACROSS) / (ASIDEED - ACROSS));
     }
     const sway = onHook && k >= WALKED ? Math.sin(this.clock * 1.7) * 0.05 : 0;
     // Between hoists the next block waits on the ground under the hook.
@@ -230,17 +234,17 @@ export class Workshop {
     const carrying = this.load.visible;
     const hook = carrying
       ? new THREE.Vector3(this.load.position.x, y + 0.75, this.load.position.z)
-      : new THREE.Vector3(tx, Math.min(5, SEAT_Y + 0.8 + (k - SEATED)), -3);
+      : new THREE.Vector3(tx, Math.min(5, ASIDE_Y + 0.8 + (k - ASIDEED)), -3);
     span(this.rope, new THREE.Vector3(hook.x, 6.05, hook.z), hook);
     this.slings.forEach((sling, i) => {
       sling.visible = carrying;
       span(sling, hook, new THREE.Vector3(this.load.position.x + (i ? 0.4 : -0.4), y + 0.28, this.load.position.z));
     });
-    if (k >= WALKED && k < SEATED) {
+    if (k >= WALKED && k < ASIDEED) {
       this.wheel.rotation.z -= dt * 1.5;
       if (Math.floor(k / 1.2) !== Math.floor((k - dt) / 1.2)) this.onSound("hoist");
     }
-    if (k >= SEATED && k - dt < SEATED) this.onSound("set");
+    if (k >= ASIDEED && k - dt < ASIDEED) this.onSound("set");
   }
 
   private strike(): void {
@@ -272,8 +276,8 @@ export class Workshop {
 
   private buildLantern(fixed: THREE.Object3D): void {
     const { x, y, z } = this.lantern;
-    beam(fixed, [x - 0.45, 0, z], [x - 0.45, 2.3, z], 0.06);
-    beam(fixed, [x - 0.45, 2.25, z], [x + 0.05, 2.2, z], 0.035);
+    beam(fixed, [x - 0.45, 0, z], [x - 0.45, 2.3, z], 0.035);
+    beam(fixed, [x - 0.45, 2.25, z], [x + 0.05, 2.2, z], 0.022);
     beam(fixed, [x, 2.2, z], [x, 1.98, z], 0.008, KIND.CLOTH);
     mesh(fixed, new THREE.CylinderGeometry(0.11, 0.11, 0.28, 6), KIND.GLOW, [x, y, z]);
     for (const side of [-1, 1]) {

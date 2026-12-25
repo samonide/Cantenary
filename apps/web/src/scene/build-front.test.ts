@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createFrontMap } from "./build-front.js";
+import { createFrontMap, layOrder } from "./build-front.js";
 import { buildCathedralSoup } from "./cathedral.js";
 
 describe("build front", () => {
@@ -11,8 +11,10 @@ describe("build front", () => {
     expect(front(1)).toBeGreaterThan(front(0.999));
   });
 
-  it("keeps today's share low to the ground", () => {
-    console.log("front at 48,275 of 6,000,000:", front(48_275 / 6_000_000).toFixed(1));
-    expect(front(48_275 / 6_000_000)).toBeLessThan(60);
+  it("today: the side portals are closed, and the nave dwindles long before the crossing", () => {
+    const today = front(48_276 / 6_000_000);
+    console.log("front today:", today.toFixed(1));
+    expect(layOrder(23, 18, 8)).toBeLessThan(today);
+    expect(layOrder(15, 0, -14 * 16)).toBeGreaterThan(today);
   });
 });

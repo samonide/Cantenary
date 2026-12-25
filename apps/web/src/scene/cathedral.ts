@@ -1,12 +1,18 @@
 // @ts-nocheck -- procedural geometry: dense numeric construction, checked by rendering
 import * as THREE from "three";
 
-/** Builds the finished cathedral as triangle soup grouped by piece. */
-export function buildCathedralSoup(): { solid: Float32Array[] } {
-const solid = [];
+/** Plan of a piece: centre x, z; half-width, half-depth; cos, sin of its turn; 1 if round. */
+export type Footprint = [number, number, number, number, number, number, number];
 
-function add(g, m, _e=true){
+/** Builds the finished cathedral as triangle soup grouped by piece, with each piece's footprint. */
+export function buildCathedralSoup(): { solid: Float32Array[]; footprints: Footprint[] } {
+const solid = [], footprints = [];
+
+function add(g, m, _e=true, bounds=null){
   const n = g.index ? g.toNonIndexed() : g;
+  n.computeBoundingBox();
+  const b = bounds ?? n.boundingBox, c = b.getCenter(new THREE.Vector3()).applyMatrix4(m), e = m.elements;
+  footprints.push([c.x, c.z, (b.max.x-b.min.x)/2, (b.max.z-b.min.z)/2, e[0], -e[2], g.type==="CylinderGeometry"?1:0]);
   n.applyMatrix4(m);
   solid.push(n.attributes.position.array);
 }
@@ -17,12 +23,15 @@ const prism = (r0,r1,h,n,x,y,z,e=true) => add(new THREE.CylinderGeometry(r1,r0,h
 /* A flat shape given thickness, centred on z unless `from` says otherwise. The faces are
    built here because three 0.175 leaves them off ExtrudeGeometry when bevels are disabled. */
 function slab(shape, depth, m, from = -depth/2){
-  add(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled:false }).translate(0,0,from), m);
-  add(new THREE.ShapeGeometry(shape).translate(0,0,from+depth), m);
+  const sides = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled:false }).translate(0,0,from);
+  sides.computeBoundingBox();
+  const bounds = sides.boundingBox.clone();
+  add(sides, m, true, bounds);
+  add(new THREE.ShapeGeometry(shape).translate(0,0,from+depth), m, true, bounds);
   const back = new THREE.ShapeGeometry(shape).toNonIndexed().translate(0,0,from);
   const p = back.attributes.position.array;
   for(let t=0;t<p.length;t+=9) for(let k=0;k<3;k++) [p[t+3+k], p[t+6+k]] = [p[t+6+k], p[t+3+k]]; // face outward
-  add(back, m);
+  add(back, m, true, bounds);
 }
 
 /* pointed arch outline: half width a, springing s, apex s+rise */
@@ -39,9 +48,9 @@ function hole(cx, base, a, s, rise){
   p.lineTo(cx+a, base); p.closePath();
   return p;
 }
-function wall(w, h, depth, holes, m){
+function wall(w, h, depth, holes, m, from = 0){
   const s = new THREE.Shape();
-  s.moveTo(-w/2,0); s.lineTo(w/2,0); s.lineTo(w/2,h); s.lineTo(-w/2,h); s.closePath();
+  s.moveTo(-w/2,from); s.lineTo(w/2,from); s.lineTo(w/2,h); s.lineTo(-w/2,h); s.closePath();
   s.holes = holes;
   slab(s, depth, m);
 }
@@ -55,6 +64,11 @@ function moulding(cx, base, a, s, rise, thick, depth, m){
   [...i].reverse().forEach(([x,y]) => sh.lineTo(cx+x,y));
   sh.lineTo(cx-a, base); sh.closePath();
   slab(sh, depth, m);
+}
+/* The stone either side of an opening, as pieces of its own: an unfinished piece is cut within
+   its bounds, so those must not take in the opening. */
+function jambs(from, to, base, top, depth, m){
+  for(const sd of [-1,1]) add(new THREE.BoxGeometry(to-from, top-base, depth).translate(sd*(from+to)/2, (base+top)/2, 0), m);
 }
 function rib(a, b, rise, r=.45){
   const pts = [];
@@ -101,17 +115,19 @@ for(let i=0;i<N;i++){
   if(crossing(i)) continue;
   for(const sd of [-1,1]){
     const m = M(sd*W, 0, zc, Math.PI/2);
-    const hs = [hole(0,0,5.6,27,11)];
+    const hs = [hole(0,27,5.6,27,11)];
     for(const c of [-4.6,-1.55,1.55,4.6]) hs.push(hole(c,41,1.15,44,2.6));
     for(const c of [-3.9,0,3.9]) hs.push(hole(c,51,1.45,c?62:64,4.4));
-    wall(B, 75, 1.6, hs, m);
-    moulding(0,0,5.6,27,11,.7,2.6,m); moulding(0,0,5,27,10.2,.5,3.3,m);
+    jambs(5.6, B/2, 0, 27, 1.6, m); wall(B, 75, 1.6, hs, m, 27);
+    jambs(5.6, 6.3, 0, 27, 2.6, m); moulding(0,27,5.6,27,11,.7,2.6,m);
+    jambs(5, 5.5, 0, 27, 3.3, m); moulding(0,27,5,27,10.2,.5,3.3,m);
     for(const c of [-3.9,0,3.9]) moulding(c,51,1.45,c?62:64,4.4,.35,2.2,m);
     box(2.4,1,B, sd*W,39.6,zc); box(2.6,1.2,B, sd*W,49.4,zc); box(3,1.4,B, sd*W,75.6,zc);
     const am = M(sd*A, 0, zc, Math.PI/2);
-    wall(B, 30, 1.6, [hole(0,7,3.6,19,7)], am);
+    add(new THREE.BoxGeometry(B, 7, 1.6).translate(0,3.5,0), am);
+    jambs(3.6, B/2, 7, 19, 1.6, am); wall(B, 30, 1.6, [hole(0,19,3.6,19,7)], am, 19);
     for(const c of [-1.2,1.2]) box(.3,17,.6, sd*A,15.5,zc+c);
-    moulding(0,7,3.6,19,7,.6,2.6,am);
+    jambs(3.6, 4.2, 7, 19, 2.6, am); moulding(0,19,3.6,19,7,.6,2.6,am);
     box(2.6,1.2,B, sd*A,30.6,zc);
   }
 }
@@ -177,5 +193,5 @@ for(let i=0;i<=N;i++) for(const sd of [-1,1]){
   if(!crossing(i)){ const gx=sd*(A+4.6); box(3.4,.5,.6,gx,36.5,z,0,false); add(new THREE.ConeGeometry(.45,1.3,6).rotateZ(-sd*1.9),M(gx+sd*2,36.7,z),false);
     for(let k=1;k<6;k++) for(const a of [-1,1]) add(new THREE.OctahedronGeometry(.34),M(sd*(A+1.8)+a*(1.8-k*.3),57+k*1.7,z),false); }
 }
-return { solid };
+return { solid, footprints };
 }

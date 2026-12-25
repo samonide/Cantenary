@@ -13,47 +13,61 @@
     />
   </head>
   <body>
-    <main id="stage">
-      <p id="sr-summary" class="sr-only">Cantenary: a cathedral built one stone a day.</p>
+    <div id="stage">
       <div id="canvas-mount"></div>
       <div id="fallback-mount" hidden></div>
-
-      <header class="words title">
-        <h1>CANTENARY</h1>
-        <p id="hud-total"></p>
-        <p id="hud-horizon" class="faint"></p>
-      </header>
-
-      <p id="hud-away" class="words away" role="status"></p>
-
-      <div class="words note">
-        <p id="hud-note"></p>
-        <p id="hud-next" class="faint"></p>
-        <p id="hud-status" class="faint" role="status" hidden>Trying to reach the ledger…</p>
+    </div>
+    <main id="length">
+      <div id="words" hidden>
+        <section class="caption" id="c-arrive">
+          <h1>Cantenary</h1>
+          <p>A cathedral that gets one stone a day.</p>
+          <p id="away" class="quiet" role="status"></p>
+        </section>
+        <section class="caption" id="c-pace">
+          <h2></h2>
+          <p></p>
+        </section>
+        <section class="caption" id="c-door">
+          <h2></h2>
+          <p></p>
+        </section>
+        <section class="caption" id="c-nave">
+          <h2></h2>
+          <p></p>
+        </section>
+        <section class="caption" id="c-mason">
+          <h2></h2>
+          <p></p>
+        </section>
+        <section class="caption" id="c-stone">
+          <h2></h2>
+          <p></p>
+          <p id="next" class="quiet"></p>
+        </section>
+        <section class="caption" id="c-rest">
+          <h2></h2>
+          <p></p>
+        </section>
+        <section class="caption" id="c-before">
+          <h2></h2>
+          <p></p>
+        </section>
+        <section class="caption" id="c-end">
+          <h2></h2>
+          <p></p>
+          <p id="here" class="quiet"></p>
+        </section>
+        <div id="hint" aria-hidden="true"></div>
+        <p id="status" role="status" hidden>Trying to reach the ledger…</p>
       </div>
-
-      <nav class="toolbar" aria-label="Views">
-        <button type="button" data-view="walk" data-label="Walk" aria-label="Walk" aria-pressed="true">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21v-9.5C5 7 8 4 12 2.5 16 4 19 7 19 11.5V21" /><path d="M9.5 21v-6c0-2 1-3.2 2.5-4 1.5.8 2.5 2 2.5 4v6" /></svg>
-        </button>
-        <button type="button" data-view="field" data-label="From the field" aria-label="From the field" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20h20" /><path d="M7 20V9l2-4 2 4v11" /><path d="M11 13h6v7" /><circle cx="18.5" cy="6.5" r="1.8" /></svg>
-        </button>
-        <button type="button" data-view="mason" data-label="The mason" aria-label="The mason" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 4 7 7-3 3-7-7z" /><path d="M13.5 10.5 4 20" /></svg>
-        </button>
-        <button type="button" data-view="graves" data-label="Those before" aria-label="Those before" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20v-10a5 5 0 0 1 10 0v10" /><path d="M4 20h16" /><path d="M12 9v5M10 11h4" /></svg>
-        </button>
-        <span class="rule" aria-hidden="true"></span>
-        <button type="button" id="btn-audio" data-label="Sound" aria-label="Sound" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 20.5a2 2 0 0 0 4 0" /><path class="mute" d="M4 4l16 16" /></svg>
-        </button>
-        <button type="button" id="btn-step" class="touch-only" data-label="Hold to walk" aria-label="Hold to walk">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6" /></svg>
-        </button>
-      </nav>
     </main>
+    <nav class="side" aria-label="Chapters">
+      <div id="rail"></div>
+      <button type="button" id="btn-audio" data-label="Sound" aria-label="Sound" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 20.5a2 2 0 0 0 4 0" /><path class="mute" d="M4 4l16 16" /></svg>
+      </button>
+    </nav>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

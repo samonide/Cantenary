@@ -8,29 +8,25 @@ A cathedral that gets one stone a day. You will not see it finished.
 
 ## What you see
 
-One warm silver-sepia tone, winter light, haze and snow. Only what has been laid
-is drawn, weighted by surface area, so under 1% of stones looks like under 1%.
+One unbroken camera shot, driven by scrolling: from a hill at dawn, through the west
+door and down the roofless nave to the one mason working where the walls run out, up to
+see how much is missing, down to the graves of the masons before, and out under your own sky.
 
-| Icon | View |
-|---|---|
-| arch | Walk in (drag to look, W A S D or arrows, shift to run) |
-| skyline | From the field |
-| hammer | The mason at work |
-| headstone | Those who laid the earlier stones |
-| bell | Sound: wind, chisel, rope, a far bell (`M`) |
-
-Keys `1` to `4` switch views. The sky follows your clock and calendar
-(northern-hemisphere seasons). `?hour=21&month=10` previews another sky. Your
-browser remembers your last visit and tells you what was laid since.
+- Only what has been laid is drawn. The front moves with the ledger's count; early stones
+  show most (`FACING_FIRST` in `scene/build-front.ts`), as dressed faces go up before cores and vaults.
+- The staged day ends at your real hour. The season is yours throughout (northern hemisphere).
+  `?hour=21&month=10` previews another.
+- The ticks on the right jump between chapters. The bell, or `M`, turns on sound.
+- Your browser remembers your last visit and tells you what was laid since.
 
 ## Architecture
 
 - **`packages/engine`**: deterministic ledger, PRNG, horizon maths, still SVG fallback.
 - **`apps/server`**: optional HTTP and SSE API over the ledger.
 - **`apps/web`**: Vite, TypeScript and Three.js (WebGL2). `chronicle.ts` holds the
-  pure time rules; `scene/` holds the renderer (G-buffer, cached sun shadow,
-  third-resolution haze, light pass, film print) with adaptive resolution and a
-  30 fps cap while idle.
+  pure time rules, `story.ts` the words, `scene/journey.ts` the camera's path. The rest of
+  `scene/` is the renderer (G-buffer, cached sun shadow, third-resolution haze, light pass,
+  film print) with adaptive resolution and a 30 fps cap while the camera is still.
 
 ## Scripts
 
@@ -49,7 +45,7 @@ pnpm build              # Build engine, server, and web bundle
 
 ## Horizon
 
-`(6,000,000 - 48,275) stones x 1 day` is about 16,000 years.
+`(6,000,000 - 48,276) stones x 1 day` is about 16,000 years.
 
 ## Browser check
 
