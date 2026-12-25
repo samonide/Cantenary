@@ -18,13 +18,14 @@ something far too big to finish.
   and being built very slowly (at least 4 of 5 testers).
 - A screenshot with no text already looks lonely and worth keeping.
 - The unbuilt cathedral is visible, so the finished part reads as tiny.
+- You can walk through it and feel how vast it is.
 - Works on a phone and a desktop.
 
 ## Not goals
 
 - Photorealism.
 - Visitor input, accounts, voting, chisel marks (unchanged from the MVP scope).
-- Free camera or walking around.
+- Flying, climbing or any interaction with the building. Walking is only walking.
 
 ## This fails if
 
@@ -53,9 +54,13 @@ something far too big to finish.
 
 - Opening view: exterior, the finished corner low in the frame, the ghost of the
   whole cathedral rising past the top and sides. Mostly empty black.
-- The camera drifts very slowly and has one other view: close on the newest
-  stone, so a single placement is legible. Switching is a single click or tap.
-- On a phone the same two views, framed for portrait.
+- Three views, one click or tap apart: afar (slow drift), walk, and the mason
+  (close on the newest stone, so a single placement is legible).
+- Walking is at eye height and human pace: drag to look, W A S D or arrows,
+  hold-to-step on touch. It drifts forward by itself until the visitor takes
+  over. A small readout shows metres walked and metres still ahead. Walking past
+  the built part leads into the ghost.
+- On a phone the same views, framed for portrait.
 
 ## The cathedral
 
