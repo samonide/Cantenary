@@ -14,42 +14,51 @@ void main(){ vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; gl_FragColor=vec4(n
  * its near face is not built yet we see the inside of a far one: walk back along the view from
  * there to where built stone begins, and draw that as the open top of the wall.
  */
-export const WALL_VERT = /* glsl */ `in vec4 aPlan; in vec3 aTurn; out vec3 vW; out vec3 vN; flat out vec4 vPlan; flat out vec3 vTurn;
-void main(){ vW=position; vN=normal; vPlan=aPlan; vTurn=aTurn; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`;
+export const WALL_VERT = /* glsl */ `in vec4 aPlan; in vec3 aTurn; in vec2 aRise; out vec3 vW; out vec3 vN; flat out vec4 vPlan; flat out vec3 vTurn; flat out vec2 vRise;
+void main(){ vW=position; vN=normal; vPlan=aPlan; vTurn=aTurn; vRise=aRise; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`;
 
-export const WALL_FRAG = /* glsl */ `in vec3 vW; in vec3 vN; flat in vec4 vPlan; flat in vec3 vTurn; uniform float uKind,uFront; uniform mat4 projectionMatrix;
+export const WALL_FRAG = /* glsl */ `in vec3 vW; in vec3 vN; flat in vec4 vPlan; flat in vec3 vTurn; flat in vec2 vRise; uniform float uKind,uFront; uniform mat4 projectionMatrix;
 ${ORDER_GLSL}
 vec2 local(vec2 d){ return vec2(d.x*vTurn.x-d.y*vTurn.y, d.x*vTurn.y+d.y*vTurn.x); }
-bool within(vec3 p){ vec2 d=abs(local(p.xz-vPlan.xy))/(vPlan.zw+.02); return vTurn.z>.5? dot(d,d)<1.01 : max(d.x,d.y)<1.; }
-/* how far along v the piece's footprint goes on */
+/* how far along v the piece's own bounds go on */
 float leaves(vec3 p, vec3 v){ vec2 h=vPlan.zw+.02, o=local(p.xz-vPlan.xy)/h, d=local(v.xz)/h;
-  if(vTurn.z>.5){ float a=dot(d,d)+1e-6, b=dot(o,d), c=dot(o,o)-1.; return (-b+sqrt(max(b*b-a*c,0.)))/a; }
-  vec2 t=(sign(d)-o)/(d+sign(d)*1e-5+1e-6); return min(t.x,t.y); }
+  float cap=((v.y>0.?vRise.y:vRise.x)-p.y)/v.y;
+  if(vTurn.z>.5){ float a=dot(d,d)+1e-6, b=dot(o,d), c=dot(o,o)-1.; return min(cap,(-b+sqrt(max(b*b-a*c,0.)))/a); }
+  vec2 t=(sign(d)-o)/(d+sign(d)*1e-5+1e-6); return min(cap,min(t.x,t.y)); }
 void main(){
   vec3 n=normalize(vN);
 #ifdef NEAR_FACES
   if(!built(vW-n*.02,uFront)) discard;
 #else
-  if(isOrthographic){ if(!built(vW-n*.02,uFront)) discard; gl_FragDepth=gl_FragCoord.z; }
-  else {
+  {
       /* the crossing nearest the eye, unless stone reaches the near face: then that face shows */
-      vec3 v=normalize(cameraPosition-vW); float inner=-1., outer=-1., far=leaves(vW,v);
-      if(built(vW+v*max(far-.03,0.),uFront)) discard;
-      bool was=built(vW+n*.02,uFront), solid=was;
-      for(int i=1;i<=40;i++){ float t=float(i)*.2; vec3 s=vW+v*t; if(t>far||!within(s)) break;
-        solid=built(s,uFront); if(was&&!solid){ inner=t-.2; outer=t; } was=solid; }
-      if(solid||outer<0.) discard;
-      for(int i=0;i<5;i++){ float m=(inner+outer)*.5; if(built(vW+v*m,uFront)) inner=m; else outer=m; }
-      vec3 p=vW+v*inner, q=vW+v*outer;
-      n=vec3(0,1,0);
-      if(!built(vec3(q.x,p.y-.08,q.z),uFront)){ vec2 h=abs(v.x+v.z)>abs(v.x-v.z)? vec2(1,1)*sign(v.x+v.z) : vec2(1,-1)*sign(v.x-v.z); n=normalize(vec3(h.x,0,h.y)); }
+      vec3 v=isOrthographic? vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]) : normalize(cameraPosition-vW);
+      v+=vec3(lessThan(abs(v),vec3(1e-5)))*2e-5;
+      float far=leaves(vW,v), t=.003, cut=-1.;
+      if(built(vW+v*(far-.004),uFront)) discard;
+      bool solid=false;
+      /* from one block boundary to the next */
+      for(int i=0;i<72;i++){
+        vec3 s=vW+v*(t+.0005), bed=course(s.y+.0001);
+        vec2 cell=floor(s.xz/CELL+SHIFT), edge=((cell+step(0.,v.xz)-SHIFT)*CELL-vW.xz)/v.xz;
+        float up=(bed.y+(v.y>0.?bed.z:0.)-vW.y)/v.y, next=max(min(min(edge.x,edge.y),up),t+.001);
+        bool now=built(vW+v*(t+min(next,far))*.5,uFront);
+        if(solid&&!now) cut=t;
+        if(!solid&&now) cut=-1.;
+        solid=now;
+        if(next>=far) break;
+        t=next;
+        if(solid) n= up<=edge.x&&up<=edge.y? vec3(0,sign(v.y),0) : edge.x<edge.y? vec3(sign(v.x),0,0) : vec3(0,0,sign(v.z));
+      }
+      if(solid||cut<0.) discard;
+      vec3 p=vW+v*cut;
       vec4 c=projectionMatrix*viewMatrix*vec4(p,1.); gl_FragDepth=c.z/c.w*.5+.5;
   }
 #endif
   gl_FragColor=vec4(n*.5+.5,uKind); }`;
 
 export const LIGHT_FRAG = /* glsl */ `
-  in vec2 vU; uniform sampler2D tG,tD,tS,tF; uniform mat4 inv,vp,svp; uniform vec3 cam,sun,lamp; uniform float uAfar,uT,uFront,uSunI,uAmb,uSky,uLanI,uSnow,uNight; uniform vec3 uMan; uniform vec2 uTrail;
+  in vec2 vU; uniform sampler2D tG,tD,tS,tF; uniform mat4 inv,vp,svp; uniform vec3 cam,sun,lamp; uniform float uAfar,uT,uFront,uSunI,uAmb,uSky,uLanI,uSnow,uNight; uniform vec3 uMan; uniform vec2 uSeed; uniform vec2 uTrail;
   ${ORDER_GLSL}
   float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
     return mix(mix(h1(i),h1(i+vec2(1,0)),f.x), mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x), f.y); }
@@ -59,7 +68,7 @@ export const LIGHT_FRAG = /* glsl */ `
     if(any(lessThan(c,vec3(0)))||any(greaterThan(c,vec3(1)))) return 1.;
     return step(c.z-.00018, texture(tS,c.xy).r); }
   float soft(vec3 p){ vec3 a=normalize(cross(sun,vec3(0,1,0))), b=cross(a,sun); float s=0.;
-    float r=h1(gl_FragCoord.xy)*6.283;
+    float r=h1(gl_FragCoord.xy+uSeed)*6.283;
     for(int i=0;i<6;i++){ float fi=float(i), an=r+fi*2.4, ra=sqrt((fi+.5)/6.)*.12; s+=shade(p+(a*cos(an)+b*sin(an))*ra); }
     return s/6.; }
   void main(){
@@ -70,8 +79,8 @@ export const LIGHT_FRAG = /* glsl */ `
     if(d>=1.0){
       dist=1400.;
       vec2 s=rd.xz/(abs(rd.y)+.18);
-      float cl=fbm(s*1.3+uT*.004)*.6+fbm(s*3.7)*.4;
-      c=mix(.56,.17,pow(clamp(rd.y,0.,1.),.55))+(cl-.5)*.3*smoothstep(0.,.2,rd.y);
+      float cl=fbm(s*.8+fbm(s*1.7)*.7+uT*.004)*.62+fbm(s*vec2(2.6,4.4)+fbm(s*3.)*.5)*.38;
+      c=mix(.58,.15,pow(clamp(rd.y,0.,1.),.5))+(cl-.47)*.42*smoothstep(0.,.25,rd.y);
       c*=uSky;
       c+=(pow(mu,900.)*2.2+pow(mu,24.)*.32+pow(mu,4.)*.1)*mix(1.,.3,uNight);
       vec2 st=vec2(atan(rd.x,rd.z),rd.y)*260.; 
@@ -96,19 +105,20 @@ export const LIGHT_FRAG = /* glsl */ `
         nb+=(tn*(h1(id+1.)-.5)+up*(h1(id+2.)-.5))*.2*mid_*(dressed?1.:0.);
         nb+=tn*(u<blen*.5?-1.:1.)*(1.-smoothstep(.0,.06,jx))*.7*near_;
         nb+=up*(v<co.z*.5?-1.:1.)*(1.-smoothstep(.0,.05,jy))*.7*near_;
-        nb+=(vec3(noise(t*9.),noise(t*9.+17.),noise(t*9.+41.))-.5)*.34*near_;
+        nb+=(vec3(noise(t*9.),noise(t*9.+17.),noise(t*9.+41.))-.5)*.2*near_;
         nb+=(vec3(noise(t*31.),noise(t*31.+17.),noise(t*31.+41.))-.5)*.22*(1.-smoothstep(.006,.03,fw));
+        if(!dressed&&g.a>.915){ float q=(t.x*.8+t.y*.6)*95.+noise(t*7.)*3.; nb+=up*sin(q)*.1*near_*smoothstep(.25,.6,noise(t*2.7+3.)); }
         nb=normalize(nb);
         float k=h1(id+4.);
         alb=.47+(h1(id)-.5)*.15*mid_+(k>.92?.08:k<.07?-.08:0.)*mid_;
-        alb+=(fbm(t*2.3+id)-.5)*(dressed?.2:.09)+(noise(t*17.)-.5)*(dressed?.1:.04)*near_;
-        float pit=smoothstep(.72,.8,noise(t*13.+5.)); alb*=1.-pit*(dressed?.28:.06)*near_;
-        alb*=1.-(1.-smoothstep(.004,.014+fw,min(jx,jy)))*.6*mid_;
+        alb+=(fbm(t*2.3+id)-.5)*(dressed?.2:.09)+(noise(t*17.)-.5)*(dressed?.06:.03)*near_;
+        float pit=smoothstep(.74,.9,noise(t*21.+5.)); alb*=1.-pit*(dressed?.2:.05)*near_;
+        alb*=1.-(1.-smoothstep(.004,.014+fw,min(jx,jy)))*.46*mid_;
         /* centuries of rain: broad stains, runs down the face, damp at the foot, lichen */
         alb*=.74+.5*fbm(t*.21+9.);
         alb*=1.-.42*smoothstep(.5,.82,noise(vec2(t.x*1.15,p.y*.09)))*(1.-ap.y);
         alb*=1.-.4*smoothstep(3.2,0.,p.y+fbm(t)*1.6-.6);
-        alb=mix(alb,.62,smoothstep(.62,.8,noise(t*11.+60.))*smoothstep(.45,.65,noise(t*.8+3.))*.35*near_*(dressed?1.:0.));
+        alb=mix(alb,.62,smoothstep(.62,.8,fbm(t*6.+60.))*smoothstep(.5,.7,noise(t*.8+3.))*.3*near_*(dressed?1.:0.));
       }
       if(isGround){
         float inside=(1.-smoothstep(30.,38.,abs(p.x)+fbm(p.xz*.3)*6.))*(1.-smoothstep(6.,14.,p.z))*(1.-smoothstep(uFront-20.,uFront+10.,-p.z+fbm(p.xz*.25)*14.));
@@ -118,7 +128,7 @@ export const LIGHT_FRAG = /* glsl */ `
         float soil=.17+(fbm(p.xz*1.3)-.5)*.16+(noise(p.xz*21.)-.5)*.08*near_;
         float flag=(.3+(h1(slab)-.5)*.1+(fbm(p.xz*2.)-.5)*.14)*(1.-(1.-smoothstep(.01,.03+fw,j))*.5*mid_);
         alb=mix(soil,flag,inside);
-        float sn=smoothstep(.3,.5,fbm(p.xz*.13)+(1.-inside)*.42+(noise(p.xz*2.1)-.5)*.12)*uSnow;
+        float sn=smoothstep(.3,.5,fbm(p.xz*.13)+(1.-inside)*.3+.13+(noise(p.xz*2.1)-.5)*.12)*uSnow;
         /* wind-ribbed snow */
         vec2 w=vec2(dot(p.xz,vec2(.8,.6)),dot(p.xz,vec2(-.6,.8)));
         float e=.35, h0=fbm(w*vec2(.5,.13)); vec2 gr=vec2(fbm((w+vec2(e,0))*vec2(.5,.13))-h0, fbm((w+vec2(0,e))*vec2(.5,.13))-h0)/e;
@@ -142,7 +152,7 @@ export const LIGHT_FRAG = /* glsl */ `
       if(isMan) alb= g.a<.08?1.: g.a<.18? .085+(noise(vec2(p.x+p.z,p.y)*38.)-.5)*.035 : tree? .11+(noise(p.xy*9.)-.5)*.05 : g.a<.29? .2+(noise(vec2((p.x+p.z)*26.,p.y*3.))-.5)*.16 : .38+(noise(p.xy*45.)-.5)*.08;
       if(tree) alb=mix(alb,.8,smoothstep(.2,.75,n.y)*smoothstep(.3,.6,noise(p.xz*1.3+p.y))*.8*uSnow);
       /* contact shadow */
-      float occ=0.; float r0=h1(gl_FragCoord.xy+7.)*6.283;
+      float occ=0.; float r0=h1(gl_FragCoord.xy+uSeed+7.)*6.283;
       if(dist<160.) for(int i=0;i<6;i++){ float fi=float(i), an=r0+fi*2.4, ra=(fi+1.)/6.*2.6;
         vec3 tg=normalize(cross(n, abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0))), bt=cross(n,tg);
         vec3 sp=p+n*.5+(tg*cos(an)+bt*sin(an))*ra;
@@ -154,7 +164,7 @@ export const LIGHT_FRAG = /* glsl */ `
       if(isGround) ao*=1.-.55*smoothstep(.55,.05,length((p-uMan)*vec3(1.,2.5,1.)));
       float lit=max(dot(nb,sun),0.); if(lit>.001) lit*=soft(p+n*.12+sun*.1);
       vec3 toL=lamp-p; float ld=length(toL);
-      float lan=(max(dot(n,toL/ld),0.)*.8+.2)*2.6/(1.+ld*ld*.16)*smoothstep(30.,8.,ld);
+      float lan=(max(dot(n,toL/ld),0.)*.8+.2)*1.9/(1.6+ld*ld*.17)*smoothstep(30.,8.,ld);
       float amb=(.17+.13*nb.y+.17*max(dot(nb,normalize(vec3(-sun.x,.3,-sun.z))),0.))*ao;
       lan*=uLanI;
       c=alb*(amb*uAmb+lit*uSunI+lan);
@@ -187,7 +197,7 @@ export const HAZE_FRAG = /* glsl */ `
     float far=min(dist, mix(230.,620.,uAfar));
     const int N=32; float ds=far/float(N), T=1., ins=0.;
     float jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-    float phase=.32+1.9*pow(mu,6.)+.5*mu*mu;
+    float phase=.3+2.6*pow(mu,6.)+.7*mu*mu;
     for(int i=0;i<N;i++){
       vec3 s=cam+rd*(float(i)+jit)*ds;
       float den=mix(.0026,.00058,uAfar)*exp(-max(s.y,0.)/mix(55.,38.,uAfar))*(.75+.5*noise(s.xz*.05+vec2(uT*.03,s.y*.06)));
@@ -208,7 +218,7 @@ export const PRINT_FRAG = /* glsl */ `
     float edge=smoothstep(.22,.72,length((vU-.5)*vec2(1.,.9)));
     float c=textureLod(tH,u,0.).r;
     float near4=.25*(textureLod(tH,u+vec2(px.x,0.),0.).r+textureLod(tH,u-vec2(px.x,0.),0.).r+textureLod(tH,u+vec2(0.,px.y),0.).r+textureLod(tH,u-vec2(0.,px.y),0.).r);
-    c+=clamp(c-near4,-.12,.12)*.65;
+    c+=clamp(c-near4,-.14,.14)*1.1;
     c+=clamp(c-blur(u,3.5),-.2,.2)*.22;
     float b=blur(u,3.)*.5+blur(u,4.5)*.3+blur(u,6.)*.2;
     c+=max(b-.55,0.)*.3;
@@ -235,3 +245,28 @@ void main(){ vec3 box=vec3(60.,34.,60.); vec3 p=position*box;
 export const FALL_FRAG = /* glsl */ `uniform float uTone,uAlpha; in float vA;
 void main(){ float d=length(gl_PointCoord-.5); gl_FragColor=vec4(vec3(uTone),smoothstep(.5,.1,d)*vA*uAlpha); }`;
 
+
+
+/**
+ * Joins jittered frames into one steady, smooth picture at full resolution: finds where each
+ * point was last frame, and keeps that unless the new frame says it can no longer be so.
+ */
+export const RESOLVE_FRAG = /* glsl */ `
+  in vec2 vU; uniform sampler2D tNew,tOld,tD; uniform mat4 inv,uWas; uniform vec2 uTexel,uJitter; uniform float uFresh;
+  float squash(float c){ return c/(1.+c); }
+  void main(){
+    /* take the one sample nearest this pixel, and trust it by how near it is */
+    vec2 u=vU+uJitter, at=(floor(u/uTexel)+.5)*uTexel, miss=(at-u)/uTexel; float now=squash(texture(tNew,at).r);
+    float trust=exp(-dot(miss,miss)*5.);
+    float lo=now, hi=now, sum=now, sq=now*now, d=texture(tD,at).r;
+    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ if(x==0&&y==0) continue;
+      vec2 q=at+vec2(x,y)*uTexel; float c=squash(texture(tNew,q).r); lo=min(lo,c); hi=max(hi,c); sum+=c; sq+=c*c; d=min(d,texture(tD,q).r); }
+    float mean=sum/9., dev=sqrt(max(sq/9.-mean*mean,0.));
+    vec4 w=inv*vec4(u*2.-1.,d*2.-1.,1.); vec4 b=uWas*vec4(w.xyz/w.w,1.); vec2 was=b.xy/b.w*.5+.5;
+    float old=squash(texture(tOld,was).r);
+    old=clamp(old,max(lo,mean-1.35*dev),min(hi,mean+1.35*dev));
+    float moved=length((was-vU)/uTexel);
+    float k=any(lessThan(was,vec2(0)))||any(greaterThan(was,vec2(1)))? 1. : max(uFresh,mix(.07,.16,clamp(moved*.25,0.,1.)));
+    if(k<1.) k*=mix(trust*1.8,1.,clamp(moved*.2,0.,1.)*.6); else now=squash(texture(tNew,u).r);
+    float c=mix(old,now,k); gl_FragColor=vec4(vec3(c/max(1.-c,1e-3)),1.);
+  }`;

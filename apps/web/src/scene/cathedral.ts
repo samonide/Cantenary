@@ -48,9 +48,9 @@ function hole(cx, base, a, s, rise){
   p.lineTo(cx+a, base); p.closePath();
   return p;
 }
-function wall(w, h, depth, holes, m){
+function wall(w, h, depth, holes, m, from = 0){
   const s = new THREE.Shape();
-  s.moveTo(-w/2,0); s.lineTo(w/2,0); s.lineTo(w/2,h); s.lineTo(-w/2,h); s.closePath();
+  s.moveTo(-w/2,from); s.lineTo(w/2,from); s.lineTo(w/2,h); s.lineTo(-w/2,h); s.closePath();
   s.holes = holes;
   slab(s, depth, m);
 }
@@ -64,6 +64,11 @@ function moulding(cx, base, a, s, rise, thick, depth, m){
   [...i].reverse().forEach(([x,y]) => sh.lineTo(cx+x,y));
   sh.lineTo(cx-a, base); sh.closePath();
   slab(sh, depth, m);
+}
+/* The stone either side of an opening, as pieces of its own: an unfinished piece is cut within
+   its bounds, so those must not take in the opening. */
+function jambs(from, to, base, top, depth, m){
+  for(const sd of [-1,1]) add(new THREE.BoxGeometry(to-from, top-base, depth).translate(sd*(from+to)/2, (base+top)/2, 0), m);
 }
 function rib(a, b, rise, r=.45){
   const pts = [];
@@ -110,17 +115,19 @@ for(let i=0;i<N;i++){
   if(crossing(i)) continue;
   for(const sd of [-1,1]){
     const m = M(sd*W, 0, zc, Math.PI/2);
-    const hs = [hole(0,0,5.6,27,11)];
+    const hs = [hole(0,27,5.6,27,11)];
     for(const c of [-4.6,-1.55,1.55,4.6]) hs.push(hole(c,41,1.15,44,2.6));
     for(const c of [-3.9,0,3.9]) hs.push(hole(c,51,1.45,c?62:64,4.4));
-    wall(B, 75, 1.6, hs, m);
-    moulding(0,0,5.6,27,11,.7,2.6,m); moulding(0,0,5,27,10.2,.5,3.3,m);
+    jambs(5.6, B/2, 0, 27, 1.6, m); wall(B, 75, 1.6, hs, m, 27);
+    jambs(5.6, 6.3, 0, 27, 2.6, m); moulding(0,27,5.6,27,11,.7,2.6,m);
+    jambs(5, 5.5, 0, 27, 3.3, m); moulding(0,27,5,27,10.2,.5,3.3,m);
     for(const c of [-3.9,0,3.9]) moulding(c,51,1.45,c?62:64,4.4,.35,2.2,m);
     box(2.4,1,B, sd*W,39.6,zc); box(2.6,1.2,B, sd*W,49.4,zc); box(3,1.4,B, sd*W,75.6,zc);
     const am = M(sd*A, 0, zc, Math.PI/2);
-    wall(B, 30, 1.6, [hole(0,7,3.6,19,7)], am);
+    add(new THREE.BoxGeometry(B, 7, 1.6).translate(0,3.5,0), am);
+    jambs(3.6, B/2, 7, 19, 1.6, am); wall(B, 30, 1.6, [hole(0,19,3.6,19,7)], am, 19);
     for(const c of [-1.2,1.2]) box(.3,17,.6, sd*A,15.5,zc+c);
-    moulding(0,7,3.6,19,7,.6,2.6,am);
+    jambs(3.6, 4.2, 7, 19, 2.6, am); moulding(0,19,3.6,19,7,.6,2.6,am);
     box(2.6,1.2,B, sd*A,30.6,zc);
   }
 }

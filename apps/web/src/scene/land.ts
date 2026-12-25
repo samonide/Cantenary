@@ -169,6 +169,21 @@ export function woods(): THREE.Object3D {
   return group;
 }
 
+/** A rough lump, flat-bottomed and no two alike. */
+export function lump(size: number, random: () => number): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(size, 1);
+  const p = g.attributes.position!;
+  const moved = new Map<string, number>();
+  for (let i = 0; i < p.count; i++) {
+    const key = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => v.toFixed(4)).join();
+    const f = moved.get(key) ?? 0.62 + random() * 0.6;
+    moved.set(key, f);
+    p.setXYZ(i, p.getX(i) * f * 1.25, p.getY(i) * f * 0.6, p.getZ(i) * f);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 /** Blocks waiting, or fallen and never moved, along the walls that have begun. */
 export function strayStone(front: number): THREE.Group {
   const random = seeded(Math.floor(front / 8) + 7);

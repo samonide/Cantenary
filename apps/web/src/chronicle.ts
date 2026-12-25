@@ -71,7 +71,7 @@ export function daylightAt(hour: number): Daylight {
   const len = Math.hypot(x, y, z);
   return {
     sunDir: [x / len, y / len, z / len],
-    sun: mix(mix(2.6, 2.4, low), 0.4, night),
+    sun: mix(mix(2.6, 2.4, low), 0.62, night),
     ambient: mix(1.4, 0.66, night),
     sky: mix(mix(1, 0.82, low), 0.24, night),
     lantern: mix(1, 1.9, night),

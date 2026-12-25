@@ -4,12 +4,12 @@
  */
 import * as THREE from "three";
 import { blendDaylight, daylightAt, gravesAt, masonAt, type Season } from "../chronicle.js";
-import { createFrontMap } from "./build-front.js";
+import { createFrontMap, layOrder } from "./build-front.js";
 import { buildCathedralSoup, type Footprint } from "./cathedral.js";
 import { shotAt } from "./journey.js";
 import { Rooks, ground, strayStone, woods } from "./land.js";
 import { KIND, buildFront, mesh, wallMaterials } from "./parts.js";
-import { FALL_FRAG, FALL_VERT, HAZE_FRAG, LIGHT_FRAG, PRINT_FRAG, QUAD_VERT } from "./shaders.js";
+import { FALL_FRAG, FALL_VERT, HAZE_FRAG, LIGHT_FRAG, PRINT_FRAG, QUAD_VERT, RESOLVE_FRAG } from "./shaders.js";
 import { Workshop, type WorkshopSound } from "./workshop.js";
 
 export interface SceneOptions {
@@ -32,8 +32,23 @@ const HOIST_AT = 0.615;
 
 /** Where the walls run out and the mason works, metres down the nave. */
 export const workAt = (front: number) => -Math.min(370, Math.max(16, front * 0.72));
-/** Pieces that have at least their first course laid. */
-export const begun = (piece: Float32Array, front: number) => {
+const ORNAMENT = 3.2;
+/** Pieces with their first course laid. Small carved ones and thin bars are set whole, or not at all. */
+export const begun = (piece: Float32Array, front: number): boolean => {
+  let low = Infinity, high = -Infinity, x = 0, z = 0;
+  let [west, east, north, south] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (let i = 0; i < piece.length; i += 3) {
+    x += piece[i]! / (piece.length / 3);
+    z += piece[i + 2]! / (piece.length / 3);
+    west = Math.min(west, piece[i]!);
+    east = Math.max(east, piece[i]!);
+    north = Math.min(north, piece[i + 2]!);
+    south = Math.max(south, piece[i + 2]!);
+    low = Math.min(low, piece[i + 1]!);
+    high = Math.max(high, piece[i + 1]!);
+  }
+  const bar = Math.max(east - west, south - north) < 0.9;
+  if (bar || (low > 1 && high - low < ORNAMENT)) return layOrder(x, high + 1.4, z) * 1.22 < front;
   for (let i = 0; i < piece.length; i += 3) {
     if (Math.max(-piece[i + 2]!, 0) + piece[i + 1]! * 3.6 < front + 6) return true;
   }
@@ -61,6 +76,9 @@ export class Film {
   private readonly shadowMap: THREE.WebGLRenderTarget;
   private readonly haze: THREE.WebGLRenderTarget;
   private readonly lit: THREE.WebGLRenderTarget;
+  private readonly resolved: THREE.WebGLRenderTarget[];
+  private readonly resolveScene: THREE.Scene;
+  private readonly resolve: THREE.ShaderMaterial;
   private readonly light: THREE.ShaderMaterial;
   private readonly print: THREE.ShaderMaterial;
   private readonly falling: THREE.ShaderMaterial;
@@ -82,6 +100,8 @@ export class Film {
   private wanted = 0;
   private progress = 0;
   private homeHour = 12;
+  private frames = 0;
+  private portrait = false;
   private shadowKey = "";
   private lastFrame = 0;
   private time = 20;
@@ -114,11 +134,16 @@ export class Film {
     this.shadowMap = new THREE.WebGLRenderTarget(shadowSize, shadowSize, nearest);
     this.shadowMap.depthTexture = new THREE.DepthTexture(shadowSize, shadowSize, THREE.FloatType);
     this.haze = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
-    this.lit = new THREE.WebGLRenderTarget(4, 4, {
-      type: THREE.HalfFloatType,
-      generateMipmaps: true,
-      minFilter: THREE.LinearMipmapLinearFilter,
-    });
+    this.lit = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+    this.resolved = [0, 1].map(
+      () =>
+        new THREE.WebGLRenderTarget(4, 4, {
+          type: THREE.HalfFloatType,
+          depthBuffer: false,
+          generateMipmaps: true,
+          minFilter: THREE.LinearMipmapLinearFilter,
+        }),
+    );
 
     const uniforms = {
       tF: { value: this.haze.texture },
@@ -132,6 +157,7 @@ export class Film {
       sun: { value: this.sun },
       lamp: { value: new THREE.Vector3() },
       uMan: { value: new THREE.Vector3() },
+      uSeed: { value: new THREE.Vector2() },
       uTrail: { value: new THREE.Vector2(0, 190) },
       uAfar: { value: 0 },
       uT: { value: 0 },
@@ -153,12 +179,27 @@ export class Film {
         depthFunc: THREE.AlwaysDepth,
       });
     this.light = pass(LIGHT_FRAG, uniforms, true);
-    this.print = pass(PRINT_FRAG, { tH: { value: this.lit.texture }, uT: uniforms.uT, px: { value: new THREE.Vector2() } }, false);
+    this.print = pass(PRINT_FRAG, { tH: { value: null }, uT: uniforms.uT, px: { value: new THREE.Vector2() } }, false);
+    this.resolve = pass(
+      RESOLVE_FRAG,
+      {
+        tNew: { value: this.lit.texture },
+        tOld: { value: null },
+        tD: uniforms.tD,
+        inv: uniforms.inv,
+        uWas: { value: new THREE.Matrix4() },
+        uTexel: { value: new THREE.Vector2() },
+        uJitter: { value: new THREE.Vector2() },
+        uFresh: { value: 1 },
+      },
+      false,
+    );
     const quad = new THREE.PlaneGeometry(2, 2);
     const scene = (m: THREE.Material) => new THREE.Scene().add(new THREE.Mesh(quad, m)) as THREE.Scene;
     this.lightScene = scene(this.light);
     this.hazeScene = scene(pass(HAZE_FRAG, uniforms, false));
     this.printScene = scene(this.print);
+    this.resolveScene = scene(this.resolve);
 
     this.falling = new THREE.ShaderMaterial({
       transparent: true,
@@ -266,21 +307,30 @@ export class Film {
       const position = new Float32Array(vertices * 3);
       const plan = new Float32Array(vertices * 4);
       const turn = new Float32Array(vertices * 3);
+      const rise = new Float32Array(vertices * 2);
       let v = 0;
       for (const i of band) {
         const piece = this.pieces[i]!;
         const foot = this.footprints[i]!;
         position.set(piece, v * 3);
+        let low = Infinity;
+        let high = -Infinity;
+        for (let y = 1; y < piece.length; y += 3) {
+          low = Math.min(low, piece[y]!);
+          high = Math.max(high, piece[y]!);
+        }
         for (const end = v + piece.length / 3; v < end; v++) {
           plan.set(foot.slice(0, 4), v * 4);
           turn.set(foot.slice(4), v * 3);
+          rise.set([low, high], v * 2);
         }
       }
       triangles += vertices / 3;
       const geometry = new THREE.BufferGeometry()
         .setAttribute("position", new THREE.BufferAttribute(position, 3))
         .setAttribute("aPlan", new THREE.BufferAttribute(plan, 4))
-        .setAttribute("aTurn", new THREE.BufferAttribute(turn, 3));
+        .setAttribute("aTurn", new THREE.BufferAttribute(turn, 3))
+        .setAttribute("aRise", new THREE.BufferAttribute(rise, 2));
       geometry.computeVertexNormals();
       wallMaterials.forEach((m, order) => {
         const part = new THREE.Mesh(geometry, m);
@@ -338,11 +388,12 @@ export class Film {
     this.gBuffer.setSize(width, height);
     this.lit.setSize(width, height);
     this.haze.setSize(Math.ceil(width / 3), Math.ceil(height / 3));
+    this.resolved.forEach((target) => target.setSize(Math.floor(w * ratio), Math.floor(h * ratio)));
+    (this.resolve.uniforms.uTexel!.value as THREE.Vector2).set(1 / width, 1 / height);
     (this.print.uniforms.px!.value as THREE.Vector2).set(1 / (w * ratio), 1 / (h * ratio));
     this.falling.uniforms.uH!.value = height;
     this.camera.aspect = w / h;
-    this.camera.fov = w < h ? 74 : 56;
-    this.camera.updateProjectionMatrix();
+    this.portrait = w < h;
   }
 
   private adapt(interval: number, target: number): void {
@@ -374,7 +425,7 @@ export class Film {
 
   private placeCamera(): void {
     const c = this.camera;
-    const { eye, at, hour } = shotAt(this.progress, this.workshop.root.position.z);
+    const { eye, at, hour, fov } = shotAt(this.progress, this.workshop.root.position.z);
     c.position.copy(eye);
     c.lookAt(at);
     if (!this.still) {
@@ -382,6 +433,8 @@ export class Film {
       c.rotateY(-this.glance.x * 0.07 + Math.sin(this.time * 0.23) * 0.004);
       c.rotateX(-this.glance.y * 0.04 + Math.sin(this.time * 0.31) * 0.003);
     }
+    c.fov = this.portrait ? fov + 20 : fov;
+    c.updateProjectionMatrix();
     c.updateMatrixWorld();
     this.setLight(hour);
   }
@@ -436,6 +489,15 @@ export class Film {
     (u.lamp!.value as THREE.Vector3).copy(this.workshop.lantern).add(origin);
     (u.uMan!.value as THREE.Vector3).copy(this.workshop.mason.root.position).add(origin);
     (u.cam!.value as THREE.Vector3).copy(this.camera.position);
+    const straight = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    // each frame looks through a slightly different part of every pixel
+    this.frames++;
+    const jx = (halton(this.frames % 16, 2) - 0.5) / this.lit.width;
+    const jy = (halton(this.frames % 16, 3) - 0.5) / this.lit.height;
+    this.camera.projectionMatrix.elements[8]! -= jx * 2;
+    this.camera.projectionMatrix.elements[9]! -= jy * 2;
+    this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+    (u.uSeed!.value as THREE.Vector2).set((this.frames % 16) * 17, (this.frames % 16) * 31);
     (u.inv!.value as THREE.Matrix4).multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
     (u.vp!.value as THREE.Matrix4).multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     const off = Math.hypot(this.camera.position.x, this.camera.position.y, Math.max(this.camera.position.z, 0));
@@ -454,10 +516,30 @@ export class Film {
     r.clear();
     r.render(this.lightScene, this.quadCamera);
     r.render(this.overlay, this.camera);
+    const [old, fresh] = this.frames % 2 ? this.resolved : [...this.resolved].reverse();
+    const v = this.resolve.uniforms;
+    v.tOld!.value = old!.texture;
+    (v.uJitter!.value as THREE.Vector2).set(jx, jy);
+    r.setRenderTarget(fresh!);
+    r.render(this.resolveScene, this.quadCamera);
+    (v.uWas!.value as THREE.Matrix4).copy(straight);
+    v.uFresh!.value = 0;
+    this.print.uniforms.tH!.value = fresh!.texture;
     r.setRenderTarget(null);
     r.render(this.printScene, this.quadCamera);
     this.options.container.dataset.ready = "true";
   }
+}
+
+/** Low-discrepancy points for the jitter. */
+function halton(index: number, base: number): number {
+  let result = 0;
+  let f = 1;
+  for (let i = index + 1; i > 0; i = Math.floor(i / base)) {
+    f /= base;
+    result += f * (i % base);
+  }
+  return result;
 }
 
 /** Three plain shapes of headstone, cut from the same quarry. */

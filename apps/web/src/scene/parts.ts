@@ -10,6 +10,8 @@ export const KIND = {
   TREE: 0.3,
   LINEN: 0.36,
   GROUND: 0.5,
+  /** Stone on the move, so without texture fixed in space. */
+  LOAD: 0.905,
   STONE: 0.93,
   CATHEDRAL: 1,
 } as const;

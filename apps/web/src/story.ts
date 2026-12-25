@@ -15,10 +15,10 @@ export interface Caption {
 }
 
 export const CAPTIONS: readonly Caption[] = [
-  { id: "arrive", label: "From the hill", from: -1, to: 0.075, place: "centre" },
-  { id: "pace", label: "One a day", from: 0.11, to: 0.215, place: "low-left", onSnow: true },
-  { id: "door", label: "The door", from: 0.25, to: 0.312, place: "low-left" },
-  { id: "nave", label: "The nave", from: 0.4, to: 0.5, place: "centre" },
+  { id: "arrive", label: "From the hill", from: -1, to: 0.068, place: "centre" },
+  { id: "pace", label: "One a day", from: 0.1, to: 0.182, place: "low-left", onSnow: true },
+  { id: "door", label: "The door", from: 0.292, to: 0.368, place: "centre" },
+  { id: "nave", label: "The nave", from: 0.405, to: 0.49, place: "centre" },
   { id: "mason", label: "The mason", from: 0.56, to: 0.615, place: "low-right", onSnow: true },
   { id: "stone", label: "Today's stone", from: 0.64, to: 0.7, place: "high-left" },
   { id: "rest", label: "The rest of it", from: 0.76, to: 0.835, place: "centre", onSnow: true },

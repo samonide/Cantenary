@@ -5,18 +5,22 @@ import { KIND, beam, group, material, mesh } from "./parts.js";
 export type Activity = "carving" | "walking" | "winding" | "resting" | "looking";
 
 function limb(parent: THREE.Object3D, top: number, bottom: number, length: number) {
-  mesh(parent, new THREE.CylinderGeometry(top, bottom, length, 10), KIND.CLOTH, [0, -length / 2, 0]);
-  mesh(parent, new THREE.SphereGeometry(bottom, 10, 8), KIND.CLOTH, [0, -length, 0]);
+  mesh(parent, new THREE.CylinderGeometry(top, bottom, length, 16), KIND.CLOTH, [0, -length / 2, 0]);
+  mesh(parent, new THREE.SphereGeometry(bottom, 16, 12), KIND.CLOTH, [0, -length, 0]);
 }
 
-/** A lathe profile rippled into cloth folds. */
-function folds(profile: [number, number][], count: number, depth: number): THREE.BufferGeometry {
-  const geometry = new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 40);
+/** A lathe profile hung as heavy cloth: uneven folds, deepest at the hem. */
+function cloth(profile: [number, number][], depth: number, flat = 0.82): THREE.BufferGeometry {
+  const curve = new THREE.SplineCurve(profile.map(([x, y]) => new THREE.Vector2(x, y)));
+  const geometry = new THREE.LatheGeometry(curve.getPoints(26), 72);
   const p = geometry.attributes.position!;
+  const low = Math.min(...profile.map(([, y]) => y)), high = Math.max(...profile.map(([, y]) => y));
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const f = 1 + depth * Math.sin(Math.atan2(x, z) * count + y * 3) * (1.1 - Math.min(1, y));
-    p.setXYZ(i, x * f, y, z * f * 0.8);
+    const a = Math.atan2(x, z), hang = 1 - (y - low) / (high - low);
+    const fold = Math.sin(a * 5 + 0.6 + y * 1.7) * 0.5 + Math.sin(a * 9 - 1.1 - y * 2.3) * 0.32 + Math.sin(a * 14 + 2.2) * 0.18;
+    const f = 1 + depth * fold * (0.15 + hang * hang);
+    p.setXYZ(i, x * f, y + Math.sin(a * 3 + 1) * 0.012 * hang, z * f * flat);
   }
   geometry.computeVertexNormals();
   return geometry;
@@ -91,37 +95,56 @@ export class Mason {
     this.root = group(parent);
     this.body = group(this.root);
     this.legs = [-1, 1].map((side) => {
-      const hip = group(this.body, [side * 0.11, 0.92, 0]);
-      limb(hip, 0.1, 0.075, 0.44);
+      const hip = group(this.body, [side * 0.1, 0.92, 0]);
+      limb(hip, 0.09, 0.075, 0.44);
       const knee = group(hip, [0, -0.44, 0]);
-      limb(knee, 0.078, 0.058, 0.42);
-      mesh(knee, new THREE.CapsuleGeometry(0.075, 0.14, 4, 10), KIND.WOOD, [0, -0.44, 0.06], [Math.PI / 2, 0, 0]);
+      limb(knee, 0.075, 0.062, 0.36);
+      // boot: ankle, foot and heel
+      mesh(knee, new THREE.CylinderGeometry(0.066, 0.06, 0.2, 14), KIND.WOOD, [0, -0.34, 0]);
+      const foot = mesh(knee, new THREE.SphereGeometry(0.07, 16, 10), KIND.WOOD, [0, -0.435, 0.055]);
+      foot.scale.set(0.8, 0.62, 1.9);
       return { hip, knee };
     });
+    // a long winter coat, belted: the skirt hangs from the hips, the rest leans with the back
+    mesh(this.body, cloth([[0.31, 0.2], [0.27, 0.5], [0.215, 0.8], [0.18, 1.0]], 0.15), KIND.CLOTH);
 
     this.torso = group(this.body, [0, 0.92, 0]);
     const t = this.torso;
-    mesh(t, folds([[0.001, -0.3], [0.28, -0.3], [0.21, -0.05], [0.18, 0.05], [0.215, 0.3], [0.235, 0.46], [0.17, 0.57], [0.07, 0.62], [0.001, 0.63]], 11, 0.07), KIND.CLOTH);
-    // apron, belt, pouch, shoulder cape
-    mesh(t, new THREE.CylinderGeometry(0.19, 0.285, 0.62, 20, 1, true, -1, 2), KIND.WOOD, [0, -0.02, 0.012]).scale.z = 0.86;
-    mesh(t, new THREE.TorusGeometry(0.185, 0.028, 6, 24), KIND.WOOD, [0, 0.04, 0], [Math.PI / 2, 0, 0]).scale.y = 0.82;
-    mesh(t, new THREE.BoxGeometry(0.11, 0.13, 0.07), KIND.WOOD, [0.19, -0.03, 0.08]);
-    mesh(t, folds([[0.34, 0.27], [0.3, 0.45], [0.19, 0.56], [0.09, 0.63]], 9, 0.07), KIND.CLOTH);
+    mesh(t, cloth([[0.2, -0.1], [0.178, 0.06], [0.205, 0.27], [0.222, 0.42], [0.17, 0.53], [0.075, 0.6]], 0.035, 0.74), KIND.CLOTH);
+    mesh(t, new THREE.TorusGeometry(0.178, 0.016, 8, 40), KIND.WOOD, [0, 0.05, 0], [Math.PI / 2, 0, 0]).scale.set(1, 0.8, 1.8);
+    // the hood's skirts over the shoulders
+    mesh(t, cloth([[0.3, 0.36], [0.272, 0.44], [0.2, 0.53], [0.11, 0.6], [0.085, 0.66]], 0.07, 0.8), KIND.CLOTH);
 
-    this.head = group(t, [0, 0.73, 0.02]);
+    this.head = group(t, [0, 0.72, 0.03]);
     const h = this.head;
-    mesh(h, new THREE.SphereGeometry(0.115, 20, 16), KIND.LINEN).scale.set(0.92, 1.08, 0.95);
-    this.beard = mesh(h, new THREE.ConeGeometry(0.085, 0.2, 12), KIND.CLOTH, [0, -0.11, 0.075], [Math.PI + 0.35, 0, 0]);
-    mesh(h, new THREE.SphereGeometry(0.025, 8, 8), KIND.LINEN, [0, -0.005, 0.112]);
-    mesh(h, new THREE.SphereGeometry(0.152, 24, 16, Math.PI * 0.82, Math.PI * 1.36), KIND.CLOTH, [0, 0.012, -0.012]);
-    mesh(h, new THREE.ConeGeometry(0.085, 0.24, 10), KIND.CLOTH, [0, 0.07, -0.15], [-1.9, 0, 0]);
+    mesh(h, new THREE.SphereGeometry(0.1, 24, 18), KIND.LINEN, [0, 0, 0.012]).scale.set(0.84, 1.12, 0.95);
+    mesh(h, new THREE.SphereGeometry(0.02, 10, 8), KIND.LINEN, [0, -0.012, 0.112]).scale.set(0.8, 1.5, 1);
+    this.beard = mesh(h, new THREE.SphereGeometry(0.07, 18, 12), KIND.CLOTH, [0, -0.085, 0.062]);
+    // the hood itself: open at the face, drawn back to a soft point
+    const hood = new THREE.SphereGeometry(0.142, 40, 28);
+    const p = hood.attributes.position!;
+    const kept: number[] = [];
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const back = Math.max(0, -z) / 0.142;
+      p.setXYZ(i, x * (0.92 - back * 0.1), y * 1.16 + back * back * 0.015 - 0.012, z * (1 + back * 0.32) + 0.018);
+    }
+    const index = hood.index!;
+    for (let i = 0; i < index.count; i += 3) {
+      const corners = [0, 1, 2].map((k) => index.getX(i + k));
+      const open = corners.every((k) => p.getZ(k) > 0.085 && p.getY(k) < 0.105);
+      if (!open) kept.push(...corners);
+    }
+    hood.setIndex(kept);
+    hood.computeVertexNormals();
+    mesh(h, hood, KIND.CLOTH);
 
     this.arms = [-1, 1].map((side) => {
-      const shoulder = group(t, [side * 0.25, 0.48, 0]);
-      limb(shoulder, 0.082, 0.065, 0.31);
+      const shoulder = group(t, [side * 0.215, 0.46, 0]);
+      limb(shoulder, 0.078, 0.066, 0.31);
       const elbow = group(shoulder, [0, -0.31, 0]);
-      limb(elbow, 0.065, 0.042, 0.28);
-      mesh(elbow, new THREE.SphereGeometry(0.052, 10, 8), KIND.LINEN, [0, -0.33, 0]);
+      mesh(elbow, new THREE.CylinderGeometry(0.066, 0.058, 0.27, 16), KIND.CLOTH, [0, -0.135, 0]);
+      mesh(elbow, new THREE.SphereGeometry(0.04, 14, 10), KIND.LINEN, [0, -0.315, 0]).scale.set(0.85, 1.25, 1);
       return { shoulder, elbow };
     });
     this.mallet = group(this.root);
@@ -136,7 +159,7 @@ export class Mason {
     this.stoop = Math.max(0, age - 30) * 0.006;
     this.beard.visible = hasBeard;
     this.beard.material = material(age >= 50 ? KIND.LINEN : KIND.CLOTH);
-    this.beard.scale.setScalar(0.8 + Math.min(age, 70) / 120);
+    this.beard.scale.set(0.85, 0.9 + Math.min(age, 70) / 70, 0.7);
   }
 
   /** Poses the figure; returns true on the frame the mallet lands. */
@@ -147,14 +170,14 @@ export class Mason {
       object.rotation.z += (z - object.rotation.z) * k;
     };
     const gait = activity === "walking" ? Math.sin(time * 6.4) : 0;
-    const sitting = activity === "resting";
-    const height = sitting ? -0.42 : activity === "walking" ? Math.abs(Math.cos(time * 6.4)) * 0.03 : 0;
+    const resting = activity === "resting";
+    const height = activity === "walking" ? Math.abs(Math.cos(time * 6.4)) * 0.03 : 0;
     this.body.position.y += (height - this.body.position.y) * blend;
 
     this.legs.forEach((leg, i) => {
       const side = i ? -1 : 1;
-      to(leg.hip, sitting ? -1.45 : gait * 0.5 * side);
-      to(leg.knee, sitting ? 1.45 : activity === "walking" ? Math.max(0, -Math.cos(time * 6.4) * side) * 0.8 : 0);
+      to(leg.hip, gait * 0.34 * side);
+      to(leg.knee, activity === "walking" ? Math.max(0, -Math.cos(time * 6.4) * side) * 0.5 : 0);
     });
 
     const working = activity === "carving";
@@ -194,8 +217,8 @@ export class Mason {
         const q = time * 2.6 + i * Math.PI;
         turn(arm.shoulder, -1.15 + Math.sin(q) * 0.35, -side * 0.08, blend);
         turn(arm.elbow, -0.55 + Math.cos(q) * 0.35, 0, blend);
-      } else if (sitting) {
-        // one hand lifts bread now and then
+      } else if (resting) {
+        // eating standing up, one hand lifting bread now and then
         const eat = i === 1 ? Math.max(0, Math.sin(time * 1.1)) : 0;
         turn(arm.shoulder, -0.45 - eat * 0.5, -side * 0.12, blend);
         turn(arm.elbow, -0.8 - eat * 1.3, 0, blend);
