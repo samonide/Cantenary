@@ -4,14 +4,15 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { Dog, Passenger, snowman, type DogMood } from "./company.js";
 import { seeded } from "./land.js";
 import { Mason, type Activity } from "./mason.js";
 import { KIND, beam, block, group, mesh, span } from "./parts.js";
-import { PITCH, SLOTS, WALL_X, Way, siteOf, stoneZ, type Site, type Wall } from "./site.js";
+import { COURSE, PITCH, SLOTS, Way, siteOf, stoneAt, type Site, type Wall } from "./site.js";
 
 export type WorkshopSound = "haul" | "set";
 
-const STONE = { along: 0.95, high: 0.42, deep: 0.62 };
+const STONE = { along: 0.95, high: COURSE, deep: 0.62 };
 /** The first course, and so the deck of the sledge: a stone slides from one to the other. */
 const BED = 0.36;
 const BED_HALF = 0.4;
@@ -37,7 +38,11 @@ const AWAY_SPEED = 0.95;
 const START_BACK = 36;
 const ROUND = 5.5;
 const PUSH = 8;
-const ADMIRE = 7;
+const ADMIRE = 10;
+/** The ramp to the higher courses: level by the wall for this far, then down at this slope. */
+const LEVEL = 4.3;
+const SLOPE = 0.31;
+const RAMP = { west: 1.55, east: -1.85 };
 
 const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -51,13 +56,19 @@ export class Workshop {
   readonly moving: THREE.Object3D[];
   readonly stone: THREE.Mesh;
   readonly sledge: THREE.Group;
-  site: Site = { side: 1, z: -40 };
+  site: Site = { side: 1, x: 15, z: -40, rise: 0 };
   way = new Way(this.site);
   /** The furthest along the way the sledge has been: where its tracks end. */
   reached = 0;
   onSound: (sound: WorkshopSound) => void = () => {};
 
+  /** Where the visitor is looking from. */
+  readonly visitor = new THREE.Vector3();
+  private readonly dog: Dog;
+  private readonly passenger: Passenger;
+  private readonly snowman = snowman();
   private readonly walls = new THREE.Group();
+  private readonly ramp = new THREE.Group();
   private readonly ropes: THREE.Mesh[];
   private readonly lamp: THREE.Group;
   private readonly post: THREE.Group;
@@ -69,7 +80,7 @@ export class Workshop {
   private from = 0;
 
   constructor() {
-    this.root.add(this.walls);
+    this.root.add(this.walls, this.ramp, this.snowman);
     this.mason = new Mason(this.root);
     this.stone = mesh(this.root, block(STONE.along, STONE.high, STONE.deep, 0.022), KIND.LOAD);
     this.sledge = group(this.root);
@@ -84,9 +95,12 @@ export class Workshop {
     }
     this.post = group(this.sledge);
     this.lamp = this.buildLantern();
+    this.passenger = new Passenger(this.post, [-RUNNER, 1.46, TAIL + 0.1]);
+    this.dog = new Dog(this.root);
+    this.sledge.rotation.order = this.stone.rotation.order = "YXZ";
     // each side: sledge to shoulder, shoulder to fist
     this.ropes = [0, 1, 2, 3].map(() => mesh(this.root, new THREE.CylinderGeometry(0.019, 0.019, 1, 6), KIND.LINEN));
-    this.moving = [this.mason.root, this.stone, this.sledge, ...this.ropes];
+    this.moving = [this.mason.root, this.dog.root, this.stone, this.sledge, ...this.ropes];
     this.setDay(1, -40);
   }
 
@@ -103,7 +117,19 @@ export class Workshop {
     // the lantern rides on the far side, behind the mason
     this.post.scale.x = -today.side;
     this.build(walls);
+    this.buildRamp();
+    this.snowman.position.set(today.side * (today.x - 6.4), 0, today.z - 4.2);
+    this.snowman.rotation.y = today.side * 0.25;
     this.begin();
+  }
+
+  setWinter(winter: boolean): void {
+    this.snowman.visible = winter;
+  }
+
+  /** The visitor tapped on the picture. Only the dog takes any notice. */
+  call(): void {
+    this.dog.call();
   }
 
   /** Starts the day again: the stone is still on the sledge, up the nave. */
@@ -177,6 +203,9 @@ export class Workshop {
     const inward = side * (Math.PI / 2);
     let activity: Activity;
     let sledge = way.short(SLEDGE_TOUCHES);
+    let mood: DogMood = "sitting";
+    let beside: { x: number; z: number } = this.place(2.5, -1.4);
+    let look = inward - side * 0.5;
     let stoneShort = 0;
     let feet: { x: number; z: number };
     let yaw = inward;
@@ -187,6 +216,11 @@ export class Workshop {
       const p = way.at(d);
       feet = p;
       yaw = p.yaw;
+      // the dog ranges ahead and waits
+      const ahead = way.at(Math.min(d + 1.3 + Math.sin(this.clock * 0.4) * 0.6, way.short(2.5)));
+      beside = { x: ahead.x + Math.cos(ahead.yaw) * side * 1.25, z: ahead.z - Math.sin(ahead.yaw) * side * 1.25 };
+      look = waiting ? p.yaw + Math.PI : p.yaw;
+      mood = waiting ? "sitting" : "trotting";
       sledge = d - ROPE;
       activity = waiting ? "breathing" : "hauling";
       rope = "ahead";
@@ -218,7 +252,11 @@ export class Workshop {
       const back = ease((k - setAt - 0.6) / 1.8);
       feet = this.place(mix(behind, SLEDGE_TOUCHES + ROPE, back), 0);
       activity = k < setAt + 0.6 ? "pushing" : back < 1 ? "walking" : "looking";
-      if (k > setAt + 5) activity = "resting";
+      if (k > setAt + 4.4) {
+        // it turns out someone was watching
+        yaw = Math.atan2(this.visitor.x - feet.x, this.visitor.z - feet.z);
+        activity = k < setAt + 8 ? "waving" : "resting";
+      }
       this.stage = k < setAt ? "setting it" : "set";
     } else if (waiting) {
       feet = this.place(SLEDGE_TOUCHES + ROPE, 0);
@@ -232,38 +270,50 @@ export class Workshop {
       yaw = p.yaw + Math.PI;
       sledge = d + ROPE;
       activity = d > 2 ? "hauling" : "resting";
+      mood = "riding";
       rope = "behind";
       this.stage = "going back";
     }
 
     const man = this.mason.root;
     const was = man.position.clone();
-    man.position.set(feet.x, 0, feet.z);
+    man.position.set(feet.x, this.height(feet), feet.z);
     const turn = Math.atan2(Math.sin(yaw - man.rotation.y), Math.cos(yaw - man.rotation.y));
     man.rotation.y += turn * (jumped ? 1 : 1 - Math.exp(-dt * 6));
 
     const s = way.at(sledge);
-    this.sledge.position.set(s.x, 0, s.z);
-    this.sledge.rotation.y = s.yaw;
+    const [nose, tail] = [NOSE, TAIL].map((z) => this.height({ x: s.x + Math.sin(s.yaw) * z, z: s.z + Math.cos(s.yaw) * z })) as [number, number];
+    this.sledge.rotation.set(-Math.atan2(nose - tail, NOSE - TAIL), s.yaw, 0);
+    this.sledge.position.set(s.x, mix(tail, nose, -TAIL / (NOSE - TAIL)), s.z);
     if (k < leavesAt) this.reached = Math.max(this.reached, sledge);
 
     const riding = k < hauled + ROUND;
     if (riding) {
-      this.stone.position.set(s.x + Math.sin(s.yaw) * RIDE, BED + STONE.high / 2, s.z + Math.cos(s.yaw) * RIDE);
-      this.stone.rotation.y = s.yaw;
+      this.sledge.updateMatrixWorld(true);
+      this.sledge.localToWorld(this.stone.position.set(0, BED + STONE.high / 2, RIDE));
+      this.stone.rotation.copy(this.sledge.rotation);
     } else {
-      this.stone.position.set(side * (WALL_X - stoneShort), BED + STONE.high / 2, this.site.z);
-      this.stone.rotation.y = inward;
+      this.stone.position.set(side * (this.site.x - stoneShort), this.site.rise + BED + STONE.high / 2, this.site.z);
+      this.stone.rotation.set(0, inward, 0);
     }
 
     this.root.updateMatrixWorld(true);
     const palms = [-1, 1].map((i) => {
       // left and right as the mason has them, facing the wall
       const face = this.stone.position.x - side * (STONE.deep / 2 + 0.035);
-      return new THREE.Vector3(face, BED + STONE.high * 0.72, this.site.z - i * side * 0.2);
+      return new THREE.Vector3(face, this.site.rise + BED + STONE.high * 0.72, this.site.z - i * side * 0.2);
     }) as [THREE.Vector3, THREE.Vector3];
     this.mason.pose(activity, this.clock, dt, jumped ? 0 : was.distanceTo(man.position), palms);
     this.hang(rope);
+    const spot = new THREE.Vector3(beside.x, this.height(beside), beside.z);
+    if (mood === "riding") {
+      this.sledge.updateMatrixWorld(true);
+      this.sledge.localToWorld(spot.set(0, BED, NOSE - 0.32));
+      look = s.yaw + Math.PI;
+    }
+    const watch = man.position.clone().setY(man.position.y + 1.3);
+    this.dog.update(mood, spot, look, watch, this.visitor, this.clock, dt, jumped);
+    this.passenger.update(this.clock);
     this.lamp.rotation.x = Math.sin(this.clock * 2.2) * (rope ? 0.07 : 0.015);
     this.lamp.updateWorldMatrix(true, false);
     this.lamp.localToWorld(this.lantern.set(0, -0.3, 0));
@@ -271,7 +321,16 @@ export class Workshop {
 
   /** A point this far short of the wall, and this far towards the west of the stone's place. */
   private place(short: number, west: number): { x: number; z: number } {
-    return { x: this.site.side * (WALL_X - short), z: this.site.z + west };
+    return { x: this.site.side * (this.site.x - short), z: this.site.z + west };
+  }
+
+  /** What is underfoot: the snow, or the ramp. */
+  private height({ x, z }: { x: number; z: number }): number {
+    const { side, rise } = this.site;
+    const west = z - this.site.z;
+    if (!rise || west > RAMP.west || west < RAMP.east) return 0;
+    const short = this.site.x - x * side;
+    return Math.min(rise, Math.max(0, rise - (short - LEVEL) * SLOPE));
   }
 
   private hang(rope: "ahead" | "behind" | null): void {
@@ -286,7 +345,39 @@ export class Workshop {
     });
   }
 
-  /** The low walls: a first course from column to column, and the stones set on it so far. */
+  /** Boards on trestles, moved every morning to wherever the stone is going. */
+  private buildRamp(): void {
+    this.ramp.children.forEach((m) => (m as THREE.Mesh).geometry.dispose());
+    this.ramp.clear();
+    const { side, x, z, rise } = this.site;
+    if (!rise) return;
+    const at = (short: number, y: number, west: number): [number, number, number] => [side * (x - short), y, z + west];
+    const foot = LEVEL + rise / SLOPE;
+    const random = seeded(Math.round(z * 10));
+    const boards = 9;
+    const wide = (RAMP.west - RAMP.east) / boards;
+    const board = (from: number, to: number, high: number, low: number, west: number) => {
+      const m = mesh(this.ramp, new THREE.BoxGeometry(wide - 0.025, 0.05, Math.hypot(to - from, high - low)), KIND.WOOD, at((from + to) / 2, (high + low) / 2 - 0.03, west));
+      m.rotation.order = "YXZ";
+      m.rotation.set(-Math.atan2(high - low, to - from), side * (Math.PI / 2), 0);
+    };
+    for (let i = 0; i < boards; i++) {
+      const west = RAMP.east + (i + 0.5) * wide;
+      board(BED_HALF + 0.04 + random() * 0.05, LEVEL, rise, rise, west);
+      board(LEVEL, foot + random() * 0.15, rise, 0, west);
+    }
+    for (const short of [0.7, 2.5, LEVEL, LEVEL + (foot - LEVEL) * 0.45]) {
+      const top = Math.min(rise, rise - (short - LEVEL) * SLOPE) - 0.09;
+      if (top < 0.15) continue;
+      beam(this.ramp, at(short, top, RAMP.east + 0.05), at(short, top, RAMP.west - 0.05), 0.05);
+      for (const west of [RAMP.east + 0.2, RAMP.west - 0.2]) {
+        beam(this.ramp, at(short - 0.12, 0, west), at(short, top, west), 0.045);
+        beam(this.ramp, at(short + 0.12, 0, west), at(short, top, west), 0.045);
+      }
+    }
+  }
+
+  /** The low walls: a footing from column to column, and the stones set on it so far. */
   private build(walls: Wall[]): void {
     this.walls.children.forEach((m) => (m as THREE.Mesh).geometry.dispose());
     this.walls.clear();
@@ -298,9 +389,12 @@ export class Workshop {
     const first: THREE.BufferGeometry[] = [];
     const second: THREE.BufferGeometry[] = [];
     for (const wall of walls) {
-      const x = wall.side * WALL_X;
-      for (let i = 0; i < SLOTS; i++) first.push(lay(bed, x, BED / 2, stoneZ(wall, i), 0.012));
-      for (let i = 0; i < wall.laid; i++) second.push(lay(stone, x, BED + STONE.high / 2, stoneZ(wall, i), 0.03));
+      const x = wall.side * wall.x;
+      for (let i = 0; i < SLOTS; i++) first.push(lay(bed, x, BED / 2, wall.z + (i - (SLOTS - 1) / 2) * PITCH, 0.012));
+      for (let i = 0; i < wall.laid; i++) {
+        const at = stoneAt(wall, i);
+        second.push(lay(stone, x, at.rise + BED + STONE.high / 2, at.z, 0.03));
+      }
     }
     mesh(this.walls, mergeGeometries(first), KIND.STONE);
     if (second.length) mesh(this.walls, mergeGeometries(second), KIND.LOAD);

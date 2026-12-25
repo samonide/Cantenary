@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { WALL_X, siteOf } from "./site.js";
+import { siteOf } from "./site.js";
 import { Workshop } from "./workshop.js";
 
 const DT = 1 / 30;
 const LEFT = 48_276;
 const RIGHT = 48_277;
+/** Fourth course, so up the ramp. */
+const HIGH = 48_240 + 72 * 3 + 5;
 
 function at(count: number): Workshop {
   const workshop = new Workshop();
@@ -35,7 +37,7 @@ function inside(workshop: Workshop, solid: THREE.Mesh): number {
 }
 
 describe("the day's stone", () => {
-  it.each([LEFT, RIGHT])("is hauled in and set without anyone passing through it (%i)", (count) => {
+  it.each([LEFT, RIGHT, HIGH])("is hauled in and set without anyone passing through it (%i)", (count) => {
     const workshop = at(count);
     let sounds = 0;
     workshop.onSound = (sound) => {
@@ -51,7 +53,8 @@ describe("the day's stone", () => {
     }
     expect(worst, when).toBe(0);
     expect(sounds).toBe(1);
-    expect(workshop.stone.position.x).toBeCloseTo(workshop.site.side * WALL_X, 3);
+    expect(workshop.stone.position.x).toBeCloseTo(workshop.site.side * workshop.site.x, 3);
+    expect(workshop.stone.position.y).toBeCloseTo(workshop.site.rise + 0.57, 3);
     expect(workshop.stone.position.z).toBeCloseTo(workshop.site.z, 3);
   }, 30_000);
 
@@ -71,13 +74,18 @@ describe("the day's stone", () => {
     expect(furthest).toBeLessThan(0.1);
   });
 
-  it("goes to another wall every day, and yesterday's stays where it was put", () => {
-    for (let count = LEFT; count < LEFT + 16; count++) {
-      const a = siteOf(count, -85);
-      const b = siteOf(count + 1, -85);
-      expect(a.today).not.toEqual(b.today);
-      const laid = (s: typeof a) => s.walls.reduce((n, wall) => n + wall.laid, 0);
-      if (laid(b)) expect(laid(b)).toBe(laid(a) + 1);
+  it("goes to another wall every day, and no place is used twice in 23 years", () => {
+    const place = ({ side, x, z, rise }: ReturnType<typeof siteOf>["today"]) => [side, x, z, rise].map((v) => v.toFixed(2)).join();
+    const taken = new Set<string>();
+    let before = siteOf(48_241, -85);
+    taken.add(place(before.today));
+    for (let count = 48_242; count < 48_241 + 23 * 365; count++) {
+      const now = siteOf(count, -85);
+      expect([now.today.side, Math.round(now.today.z / 16 - 0.5)]).not.toEqual([before.today.side, Math.round(before.today.z / 16 - 0.5)]);
+      const key = place(now.today);
+      expect(taken.has(key), key).toBe(false);
+      taken.add(key);
+      before = now;
     }
-  });
+  }, 30_000);
 });

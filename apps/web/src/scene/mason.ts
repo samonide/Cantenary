@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { KIND, group, material, mesh } from "./parts.js";
 
-export type Activity = "hauling" | "breathing" | "pushing" | "walking" | "resting" | "looking";
+export type Activity = "hauling" | "breathing" | "pushing" | "walking" | "resting" | "looking" | "waving";
 
 function limb(parent: THREE.Object3D, top: number, bottom: number, length: number) {
   mesh(parent, new THREE.CylinderGeometry(top, bottom, length, 16), KIND.CLOTH, [0, -length / 2, 0]);
@@ -97,6 +97,7 @@ export class Mason {
     const h = this.head;
     mesh(h, new THREE.SphereGeometry(0.1, 24, 18), KIND.LINEN, [0, 0, 0.012]).scale.set(0.84, 1.12, 0.95);
     mesh(h, new THREE.SphereGeometry(0.02, 10, 8), KIND.LINEN, [0, -0.012, 0.112]).scale.set(0.8, 1.5, 1);
+    for (const side of [-1, 1]) mesh(h, new THREE.SphereGeometry(0.0125, 10, 8), KIND.CLOTH, [side * 0.034, 0.018, 0.1]);
     this.beard = mesh(h, new THREE.SphereGeometry(0.07, 18, 12), KIND.CLOTH, [0, -0.085, 0.062]);
     // the hood itself: open at the face, drawn back to a soft point
     const hood = new THREE.SphereGeometry(0.142, 40, 28);
@@ -154,7 +155,7 @@ export class Mason {
     const height = stepping ? Math.abs(Math.cos(this.stride)) * 0.028 : 0;
     this.body.position.y += (height - this.body.position.y) * blend;
     // the whole body is thrown against the rope, and gives a little between steps
-    to(this.body, { hauling: 0.2 + push * 0.05, breathing: 0.03, pushing: 0.1, walking: 0.02, resting: 0, looking: 0 }[activity]);
+    to(this.body, { hauling: 0.2 + push * 0.05, breathing: 0.03, pushing: 0.1, walking: 0.02, resting: 0, looking: 0, waving: 0 }[activity]);
     this.body.rotation.z += (gait * (activity === "hauling" ? 0.035 : 0.012) - this.body.rotation.z) * blend;
 
     this.legs.forEach((leg, i) => {
@@ -170,9 +171,10 @@ export class Mason {
       walking: 0.07,
       resting: 0.06 + breath * 0.012,
       looking: -0.04,
+      waving: -0.02,
     }[activity];
     to(this.torso, lean + this.stoop * (activity === "pushing" ? 0.2 : 1));
-    const nod = { hauling: 0.05, breathing: 0.25, pushing: -0.5, walking: 0.08, resting: 0.3, looking: -0.4 }[activity];
+    const nod = { hauling: 0.05, breathing: 0.25, pushing: -0.5, walking: 0.08, resting: 0.3, looking: 0.45, waving: -0.12 }[activity];
     to(this.head, nod - this.stoop * 0.5);
 
     this.torso.updateWorldMatrix(true, false);
@@ -180,7 +182,9 @@ export class Mason {
       const side = i ? 1 : -1;
       if (roped) reach(arm, side, FIST.clone().setX(FIST.x * side), blend);
       else if (activity === "pushing" && hands) reach(arm, side, this.torso.worldToLocal(hands[i]!.clone()), 1 - Math.exp(-dt * 14));
-      else {
+      else if (activity === "waving" && side === 1) {
+        reach(arm, side, new THREE.Vector3(0.34 + Math.sin(time * 7) * 0.11, 0.98, 0.12), blend);
+      } else {
         const hang = activity === "walking" ? gait * 0.4 * side : -0.08;
         turn(arm.shoulder, hang, side * 0.1, blend);
         turn(arm.elbow, -0.22, 0, blend);

@@ -61,7 +61,7 @@ export function linesFor(world: WorldState, nowMs: number): Lines {
       text: "Each of them took it up from the last, and handed it on.",
     },
     nave: { title: "There is no roof.", text: "Nobody alive will stand under one." },
-    mason: { title: `${mason.name}, ${mason.age}.`, text: `The ${ordinal} mason. One stone to bring in today, and no one to help.` },
+    mason: { title: `${mason.name}, ${mason.age}.`, text: `The ${ordinal} mason. One stone to bring in today. The dog does not help.` },
     stone: { title: `Stone ${n(count)}.`, text: "The whole day's work. Tomorrow's will go somewhere else." },
     rest: { title: "The rest goes there.", text: `Four hundred metres of it, finished around the year ${n(finished)}.` },
     before: {

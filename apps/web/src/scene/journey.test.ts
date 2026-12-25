@@ -36,9 +36,9 @@ describe("the shot", () => {
   });
 
   it("keeps above the ground and moves without jumps", () => {
-    let before = shotAt(0, { side: -1, z: -86 }).eye;
+    let before = shotAt(0, { side: -1, x: 15, z: -86, rise: 1.26 }).eye;
     for (let p = 0.001; p <= 1; p += 0.001) {
-      const { eye } = shotAt(p, { side: -1, z: -86 });
+      const { eye } = shotAt(p, { side: -1, x: 15, z: -86, rise: 1.26 });
       expect(eye.y - groundAt(eye.x, eye.z)).toBeGreaterThan(1.2);
       expect(eye.distanceTo(before)).toBeLessThan(6);
       before = eye;

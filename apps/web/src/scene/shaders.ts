@@ -164,6 +164,7 @@ export const LIGHT_FRAG = /* glsl */ `
       if(!isGround&&!isMan) alb=mix(alb,.9,smoothstep(.55,.85,n.y)*smoothstep(.2,.5,fbm(p.xz*.9)+.16)*uSnow);
       if(isMan) alb= g.a<.08?1.: g.a<.18? .085+(noise(vec2(p.x+p.z,p.y)*38.)-.5)*.035 : tree? .11+(noise(p.xy*9.)-.5)*.05 : g.a<.29? .2+(noise(vec2((p.x+p.z)*26.,p.y*3.))-.5)*.16 : .38+(noise(p.xy*45.)-.5)*.08;
       if(tree) alb=mix(alb,.8,smoothstep(.2,.75,n.y)*smoothstep(.3,.6,noise(p.xz*1.3+p.y))*.8*uSnow);
+      if(abs(g.a-.65)<.02) alb=.88+(noise(p.xz*19.+p.y*13.)-.5)*.1;
       /* contact shadow */
       float occ=0.; float r0=h1(gl_FragCoord.xy+uSeed+7.)*6.283;
       if(dist<160.) for(int i=0;i<6;i++){ float fi=float(i), an=r0+fi*2.4, ra=(fi+1.)/6.*2.6;

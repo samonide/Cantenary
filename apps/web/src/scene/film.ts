@@ -10,7 +10,7 @@ import { shotAt } from "./journey.js";
 import { Rooks, ground, strayStone, woods } from "./land.js";
 import { KIND, buildFront, mesh, wallMaterials } from "./parts.js";
 import { FALL_FRAG, FALL_VERT, HAZE_FRAG, LIGHT_FRAG, PRINT_FRAG, QUAD_VERT, RESOLVE_FRAG } from "./shaders.js";
-import type { Site } from "./site.js";
+import { BAY, type Site } from "./site.js";
 import { Workshop, type WorkshopSound } from "./workshop.js";
 
 export interface SceneOptions {
@@ -99,7 +99,7 @@ export class Film {
   private readonly glanceTo = new THREE.Vector2();
 
   /** Where the shot is centred. It glides over when a new stone goes somewhere else. */
-  private readonly centre: Site = { side: 1, z: -40 };
+  private readonly centre: Site = { side: 1, x: 15, z: -40, rise: 0 };
   private count = 0;
   private wanted = 0;
   private progress = 0;
@@ -251,9 +251,21 @@ export class Film {
     this.shadowKey = "";
   }
 
+  /** The visitor tapped on the picture. */
+  call(): void {
+    this.workshop.call();
+    this.rooks.startle();
+  }
+
   /** Which side of the nave today's stone is on: -1 left, 1 right. */
   get side(): number {
     return this.workshop.site.side;
+  }
+
+  /** Whether a ramp or the next column takes up the foot of the picture. */
+  get crowded(): boolean {
+    const { z, rise } = this.workshop.site;
+    return rise > 0 || z + (Math.floor(-z / BAY) + 0.5) * BAY > 1;
   }
 
   get phase(): string {
@@ -270,6 +282,7 @@ export class Film {
     this.homeHour = hour;
     const fall = FALLING[season];
     this.light.uniforms.uSnow!.value = fall.snow;
+    this.workshop.setWinter(season === "winter");
     this.fallingPoints.geometry.setDrawRange(0, fall.count);
     this.falling.uniforms.uSpeed!.value = fall.speed;
     this.falling.uniforms.uSize!.value = fall.size;
@@ -431,8 +444,10 @@ export class Film {
     this.progress = this.still || Math.abs(gap) < 1e-5 ? this.wanted : before + gap * (1 - Math.exp(-dt * 3.4));
     const near = this.progress > 0.44 && this.progress < 0.86;
     const glide = near ? 1 - Math.exp(-dt * 0.8) : 1;
-    this.centre.side += (this.workshop.site.side - this.centre.side) * glide;
-    this.centre.z += (this.workshop.site.z - this.centre.z) * glide;
+    for (const key of ["side", "x", "z", "rise"] as const) {
+      this.centre[key] += (this.workshop.site[key] - this.centre[key]) * glide;
+    }
+    this.workshop.visitor.copy(this.camera.position);
     this.workshop.follow(this.progress);
     if (this.progress !== before) this.options.onProgress(this.progress);
     this.glance.lerp(this.glanceTo, 1 - Math.exp(-dt * 2.5));

@@ -15,7 +15,7 @@ export interface Shot {
 type Key = [t: number, eye: [number, number, number], at: [number, number, number], hour: number, fov: number];
 
 /** The middle of the shot goes to wherever today's stone is being set. */
-function keys({ side: s, z: w }: Site): Key[] {
+function keys({ side: s, z: w, x, rise }: Site): Key[] {
   const hill = groundAt(52, 205);
   const field = groundAt(-46, 168);
   return [
@@ -26,8 +26,8 @@ function keys({ side: s, z: w }: Site): Key[] {
     [0.35, [0.4, 2, 6], [0, 7, -40], 10.6, 58],
     [0.44, [-2.6, 1.9, -15], [6, 13, -41], 11.5, 56],
     [0.53, [1.2 + s * 0.5, 1.8, w + 21], [1.2 + s * 1.5, 1.7, w], 12.5, 48],
-    [0.6, [s * 7.6, 1.45, w + 7.8], [s * 10.8, 1, w - 0.2], 13, 40],
-    [0.67, [s * 10.4, 1.7, w + 6.4], [s * 13.6, 1.25, w - 0.2], 13.8, 40],
+    [0.6, [s * (x - 7.4), 1.45 + rise * 0.5, w + 7.8], [s * (x - 4.2), 1 + rise * 0.8, w - 0.2], 13, 40],
+    [0.67, [s * (x - 8.4), 1.6 + rise * 0.6, w + 5.4], [s * (x - 2.2), 1 + rise * 0.85, w - 0.3], 13.8, 37],
     [0.73, [s * 6, 20, w + 21], [s * 9, 0, w - 6], 14.6, 52],
     [0.8, [6, 92, w + 62], [0, 0, w - 34], 15.4, 52],
     [0.86, [74, 34, 52], [22, 6, -8], 16.4, 48],

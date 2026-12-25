@@ -1,7 +1,11 @@
 /**
- * Where each day's stone goes, and the way it is brought there. The low walls that tie the feet of
- * the nave columns together are going up in several bays at once, and the days are shared out
- * between them: consecutive stones are never in the same wall.
+ * Where each day's stone goes, and the way it is brought there.
+ *
+ * Eight walls between the nave columns go up together, and the days are shared out between them,
+ * so consecutive stones are never in the same wall. A wall gets a stone every eighth day, course
+ * upon course; when all eight are topped out, work moves on to the next four bays, and when it has
+ * been down the whole nave it comes back to thicken them. No stone is taken away for some 23 years:
+ * by then the walls are as thick as the columns, count as part of them, and a new set is begun.
  */
 import * as THREE from "three";
 
@@ -9,44 +13,68 @@ export const BAY = 16;
 /** The line of the nave columns, either side of the middle. */
 export const WALL_X = 15;
 export const SLOTS = 9;
+export const COURSES = 4;
 export const PITCH = 0.98;
+export const COURSE = 0.42;
+/** From one thickness of a wall to the next, and how many bays the nave has. */
+const THICKNESS = 0.64;
+const THICKEST = 6;
+const NAVE = 24;
+const TOGETHER = 4;
+/** Stones already up when the ledger opened; the days are counted from there. */
+const OPENED = 48_240;
 /** Today's wall for each day of the round, as bay * 2 + side. */
 const ROUND = [0, 5, 2, 7, 4, 1, 6, 3] as const;
+const TOPPED_OUT = SLOTS * COURSES;
 
 export interface Site {
   /** -1 to the left of the nave, 1 to the right, walking in. */
   side: number;
+  /** From the middle of the nave to the middle of the stone. */
+  x: number;
   /** Down the nave (negative). */
   z: number;
+  /** Height of the courses it goes on top of. */
+  rise: number;
 }
 
-export interface Wall extends Site {
+export interface Wall {
+  side: number;
+  x: number;
+  z: number;
   /** Stones already on it, today's left out. */
   laid: number;
 }
 
-const slotZ = (slot: number) => (slot - (SLOTS - 1) / 2) * -PITCH;
-
-/** Middles of the four bays being worked in when building has got to `w`. */
-function bays(w: number): number[] {
-  const nearest = Math.round(-w / BAY - 0.5);
-  return [-2, -1, 0, 1].map((i) => -(Math.max(2, nearest) + i + 0.5) * BAY);
+/** Joints never line up from one course to the next. */
+export function stoneAt(wall: Wall, n: number): Site {
+  const course = Math.floor(n / SLOTS);
+  const along = ((n % SLOTS) - (SLOTS - 1) / 2) * -PITCH + (course % 2 ? 0.24 : -0.24);
+  return { side: wall.side, x: wall.x, z: wall.z + along, rise: course * COURSE };
 }
 
 /** The walls as they stand before stone number `count` is set, and where that one goes. */
 export function siteOf(count: number, w: number): { today: Site; walls: Wall[] } {
-  const day = Math.max(0, count - 1);
+  const day = Math.max(0, count - 1 - OPENED);
   const turn = day % ROUND.length;
-  const slot = Math.floor(day / ROUND.length) % SLOTS;
-  const middles = bays(w);
-  const walls = middles.flatMap((z, bay) =>
-    [-1, 1].map((side, s) => ({ side, z, laid: ROUND.indexOf((bay * 2 + s) as (typeof ROUND)[number]) < turn ? slot + 1 : slot })),
-  );
-  const { side, z } = walls[ROUND[turn]!]!;
-  return { today: { side, z: z + slotZ(slot) }, walls };
+  const each = Math.floor(day / ROUND.length);
+  const stage = Math.floor(each / TOPPED_OUT);
+  const first = Math.max(2, Math.round(-w / BAY - 0.5)) - 2;
+  const stretches = Math.max(1, Math.floor((NAVE - first) / TOGETHER));
+  const walls: Wall[] = [];
+  let today: Site | undefined;
+  for (let s = stage - (stage % (stretches * THICKEST)); s <= stage; s++) {
+    const x = WALL_X - (Math.floor(s / stretches) % THICKEST) * THICKNESS;
+    for (let i = 0; i < TOGETHER * 2; i++) {
+      const bay = first + (s % stretches) * TOGETHER + Math.floor(i / 2);
+      const done = s < stage ? TOPPED_OUT : (each % TOPPED_OUT) + (ROUND.indexOf(i as (typeof ROUND)[number]) < turn ? 1 : 0);
+      const wall = { side: i % 2 ? 1 : -1, x, z: -(bay + 0.5) * BAY, laid: done };
+      walls.push(wall);
+      if (s === stage && i === ROUND[turn]) today = stoneAt(wall, wall.laid);
+    }
+  }
+  return { today: today!, walls };
 }
-
-export const stoneZ = (wall: Wall, slot: number): number => wall.z + slotZ(slot);
 
 /** The trodden line down the nave. The same curve is in the light shader. */
 export const trailX = (z: number): number => 1.6 + 1.2 * Math.sin(z * 0.047);
@@ -64,7 +92,7 @@ export class Way {
   readonly turnsAt: number;
 
   constructor(readonly site: Site) {
-    const { side, z } = site;
+    const { side, z, x } = site;
     const line: [number, number][] = [];
     for (let d = START; d > LEAVE; d -= 1) line.push([trailX(z + d), z + d]);
     const trodden = line.length;
@@ -77,7 +105,7 @@ export class Way {
       new THREE.Vector2(side * SQUARE_X, z),
     );
     for (const p of curve.getSpacedPoints(16)) line.push([p.x, p.y]);
-    line.push([side * WALL_X, z]);
+    line.push([side * x, z]);
     let gone = 0;
     line.forEach(([x, pz], i) => {
       const last = this.points[i - 1];

@@ -98,9 +98,13 @@ function show(updated: WorldState): void {
   }
   film?.setStones(updated.count, updated.meta.targetTotal, fractionalYear(now));
   if (film) {
-    // the wall runs off to one side, and the words take the other
-    byId("c-stone").dataset.place = film.side > 0 ? "low-left" : "low-right";
-    byId("c-mason").dataset.place = film.side > 0 ? "low-right" : "low-left";
+    // the wall runs off to one side: the words go where there is clear snow, or else up in the sky
+    const [wall, open] = film.side > 0 ? ["right", "left"] : ["left", "right"];
+    for (const [id, side] of [["c-mason", wall], ["c-stone", open]] as const) {
+      const section = byId(id);
+      section.dataset.place = film.crowded ? `high-${open}` : `low-${side}`;
+      section.classList.toggle("on-snow", !film.crowded);
+    }
   }
   saveVisit(updated.count);
   tick();
@@ -187,6 +191,13 @@ window.addEventListener("resize", onScroll);
 window.addEventListener("keydown", (e) => {
   if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "m") toggleAudio();
 });
-document.addEventListener("visibilitychange", () => audio.setDocumentHidden(document.hidden));
+document.addEventListener("click", (e) => {
+  if (!(e.target as Element).closest("button")) film?.call();
+});
+const title = document.title;
+document.addEventListener("visibilitychange", () => {
+  audio.setDocumentHidden(document.hidden);
+  document.title = document.hidden ? "The dog noticed you left" : title;
+});
 window.setInterval(tick, 1000);
 window.setInterval(updateHome, 60_000);
