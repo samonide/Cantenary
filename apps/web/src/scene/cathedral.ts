@@ -1,12 +1,18 @@
 // @ts-nocheck -- procedural geometry: dense numeric construction, checked by rendering
 import * as THREE from "three";
 
-/** Builds the finished cathedral as triangle soup grouped by piece. */
-export function buildCathedralSoup(): { solid: Float32Array[] } {
-const solid = [];
+/** Plan of a piece: centre x, z; half-width, half-depth; cos, sin of its turn; 1 if round. */
+export type Footprint = [number, number, number, number, number, number, number];
 
-function add(g, m, _e=true){
+/** Builds the finished cathedral as triangle soup grouped by piece, with each piece's footprint. */
+export function buildCathedralSoup(): { solid: Float32Array[]; footprints: Footprint[] } {
+const solid = [], footprints = [];
+
+function add(g, m, _e=true, bounds=null){
   const n = g.index ? g.toNonIndexed() : g;
+  n.computeBoundingBox();
+  const b = bounds ?? n.boundingBox, c = b.getCenter(new THREE.Vector3()).applyMatrix4(m), e = m.elements;
+  footprints.push([c.x, c.z, (b.max.x-b.min.x)/2, (b.max.z-b.min.z)/2, e[0], -e[2], g.type==="CylinderGeometry"?1:0]);
   n.applyMatrix4(m);
   solid.push(n.attributes.position.array);
 }
@@ -17,12 +23,15 @@ const prism = (r0,r1,h,n,x,y,z,e=true) => add(new THREE.CylinderGeometry(r1,r0,h
 /* A flat shape given thickness, centred on z unless `from` says otherwise. The faces are
    built here because three 0.175 leaves them off ExtrudeGeometry when bevels are disabled. */
 function slab(shape, depth, m, from = -depth/2){
-  add(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled:false }).translate(0,0,from), m);
-  add(new THREE.ShapeGeometry(shape).translate(0,0,from+depth), m);
+  const sides = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled:false }).translate(0,0,from);
+  sides.computeBoundingBox();
+  const bounds = sides.boundingBox.clone();
+  add(sides, m, true, bounds);
+  add(new THREE.ShapeGeometry(shape).translate(0,0,from+depth), m, true, bounds);
   const back = new THREE.ShapeGeometry(shape).toNonIndexed().translate(0,0,from);
   const p = back.attributes.position.array;
   for(let t=0;t<p.length;t+=9) for(let k=0;k<3;k++) [p[t+3+k], p[t+6+k]] = [p[t+6+k], p[t+3+k]]; // face outward
-  add(back, m);
+  add(back, m, true, bounds);
 }
 
 /* pointed arch outline: half width a, springing s, apex s+rise */
@@ -177,5 +186,5 @@ for(let i=0;i<=N;i++) for(const sd of [-1,1]){
   if(!crossing(i)){ const gx=sd*(A+4.6); box(3.4,.5,.6,gx,36.5,z,0,false); add(new THREE.ConeGeometry(.45,1.3,6).rotateZ(-sd*1.9),M(gx+sd*2,36.7,z),false);
     for(let k=1;k<6;k++) for(const a of [-1,1]) add(new THREE.OctahedronGeometry(.34),M(sd*(A+1.8)+a*(1.8-k*.3),57+k*1.7,z),false); }
 }
-return { solid };
+return { solid, footprints };
 }

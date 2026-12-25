@@ -1,104 +1,123 @@
-import { calculateHorizonYear, generateMilestoneSvg, type WorldState } from "@cantenary/engine";
+import { generateMilestoneSvg, type WorldState } from "@cantenary/engine";
 import "@fontsource/eb-garamond/400.css";
 import "@fontsource/eb-garamond/400-italic.css";
 import { NaveAudioEngine } from "./audio-engine.js";
-import { awayMessage, daylightAt, fractionalYear, gravesAt, masonAt, seasonOf, type Visit } from "./chronicle.js";
+import { awayMessage, fractionalYear, seasonOf, type Visit } from "./chronicle.js";
 import { formatCountdown, nextStoneAt } from "./hud-helpers.js";
-import { WinterScene, type View } from "./scene/winter-scene.js";
+import { Film } from "./scene/film.js";
+import { CAPTIONS, linesFor, middle, presence } from "./story.js";
 import "./style.css";
 import { startWorldClient } from "./world-client.js";
 
 const VISIT_KEY = "cantenary:visit";
-const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvasMount = byId("canvas-mount");
 const fallbackMount = byId("fallback-mount");
-const summary = byId("sr-summary");
-const total = byId("hud-total");
-const horizon = byId("hud-horizon");
-const away = byId("hud-away");
-const note = byId("hud-note");
-const next = byId("hud-next");
-const status = byId("hud-status");
+const words = byId("words");
+const rail = byId("rail");
+const away = byId("away");
+const next = byId("next");
+const here = byId("here");
+const status = byId("status");
+const hint = byId("hint");
 const audioButton = byId<HTMLButtonElement>("btn-audio");
-const stepButton = byId<HTMLButtonElement>("btn-step");
-const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-view]"));
 
-const touch = window.matchMedia("(pointer: coarse)").matches;
 const params = new URLSearchParams(window.location.search);
-const numbers = new Intl.NumberFormat("en-US");
 const audio = new NaveAudioEngine();
-
 let world: WorldState | null = null;
-let scene: WinterScene | null = null;
-let view: View = "walk";
+let film: Film | null = null;
 
-const readVisit = (): Visit | null => {
+// --- the words -------------------------------------------------------------
+
+const captions = CAPTIONS.map((caption) => {
+  const section = byId(`c-${caption.id}`);
+  section.dataset.place = caption.place;
+  section.classList.toggle("on-snow", caption.onSnow === true);
+  const tick = document.createElement("button");
+  tick.type = "button";
+  tick.dataset.label = caption.label;
+  tick.setAttribute("aria-label", caption.label);
+  tick.addEventListener("click", () => window.scrollTo({ top: middle(caption) * scrollLength(), behavior: "smooth" }));
+  rail.append(tick);
+  return { caption, section, tick, title: section.querySelector("h1, h2")!, text: section.querySelector("p")! };
+});
+
+function scrollLength(): number {
+  return document.documentElement.scrollHeight - window.innerHeight;
+}
+
+function onScroll(): void {
+  const progress = Math.min(1, Math.max(0, window.scrollY / Math.max(1, scrollLength())));
+  if (film) film.scrollTo(progress);
+  else caption(progress);
+}
+
+/** The words keep time with the camera, which glides after the scroll. */
+function caption(progress: number): void {
+  let current = captions[0]!;
+  for (const c of captions) {
+    const shown = presence(c.caption, progress);
+    c.section.style.opacity = String(shown);
+    c.section.style.visibility = shown > 0 ? "visible" : "hidden";
+    c.section.style.setProperty("--drift", String((middle(c.caption) - progress) * 10));
+    if (progress >= c.caption.from) current = c;
+  }
+  for (const c of captions) c.tick.setAttribute("aria-current", String(c === current));
+  hint.classList.toggle("gone", progress > 0.01);
+}
+
+// --- the ledger ------------------------------------------------------------
+
+function readVisit(): Visit | null {
   try {
     return JSON.parse(localStorage.getItem(VISIT_KEY) ?? "null") as Visit | null;
   } catch {
     return null;
   }
-};
-const saveVisit = (count: number) => {
+}
+
+function saveVisit(count: number): void {
   try {
     localStorage.setItem(VISIT_KEY, JSON.stringify({ count, at: Date.now() } satisfies Visit));
   } catch {
     // Private mode: the visit is simply not remembered.
   }
-};
+}
 
 const nowMs = () => client.getServerNowSeconds() * 1000;
-const currentYear = () => fractionalYear(nowMs());
 
-/** `?hour=` and `?month=` (1-12) preview other skies. */
-function updateSky(): void {
-  const now = new Date();
-  const hour = params.has("hour") ? Number(params.get("hour")) : now.getHours() + now.getMinutes() / 60;
-  const month = params.has("month") ? Number(params.get("month")) - 1 : now.getMonth();
-  scene?.setSky(daylightAt(hour), seasonOf(month));
-}
-
-function ordinal(index: number): string {
-  return ORDINALS[index] ?? `${index + 1}th`;
-}
-
-function noteText(latest: number): string {
-  const year = currentYear();
-  if (view === "walk") {
-    const metres = scene?.metresIn ?? 0;
-    return metres > 0 ? `${metres} metres in. Where the stone stops, keep going.` : touch ? "Drag to look. Hold the arrow to walk in." : "Drag to look. W A S D to walk in.";
+function show(updated: WorldState): void {
+  if (!world) away.textContent = awayMessage(readVisit(), updated.count, Date.now()) ?? "";
+  world = updated;
+  const now = nowMs();
+  const lines = linesFor(updated, now);
+  for (const { caption, title, text } of captions) {
+    title.textContent = lines[caption.id]!.title;
+    text.textContent = lines[caption.id]!.text;
   }
-  if (view === "field") return "This is all there is, so far.";
-  if (view === "mason") {
-    const mason = masonAt(year);
-    const phase = scene?.phase ? `, ${scene.phase}` : "";
-    return `${mason.name}, the ${ordinal(mason.index)} mason, ${mason.age} years old${phase}. Stone ${numbers.format(latest)}.`;
-  }
-  const dead = gravesAt(year).map((m) => `${m.name} ${m.from}–${m.to}`);
-  return dead.length ? `${dead.join(" · ")}. One plot is open.` : "No one lies here yet.";
+  film?.setStones(updated.count, updated.meta.targetTotal, fractionalYear(now));
+  saveVisit(updated.count);
+  tick();
+  if (!fallbackMount.hidden) showFallback();
 }
 
 function tick(): void {
   if (!world || document.hidden) return;
-  note.textContent = noteText(world.count);
   const due = nextStoneAt(Date.parse(world.latest.placedAt), world.meta.pacingSeconds);
-  next.textContent = formatCountdown(due, nowMs()).replace("Next in", "Next stone in");
+  next.textContent = formatCountdown(due, nowMs()).replace("Next in", "The next goes up in");
+  const clock = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  here.textContent = `It is ${clock} where you are. Come back tomorrow and there will be one more.`;
 }
 
-function show(updated: WorldState): void {
-  world = updated;
-  const { count } = updated;
-  const { targetTotal, pacingSeconds } = updated.meta;
-  const year = calculateHorizonYear(count, targetTotal, pacingSeconds, new Date(nowMs()).toISOString());
-  total.textContent = `${numbers.format(count)} of ${numbers.format(targetTotal)} stones, one a day`;
-  horizon.textContent = `finished around the year ${numbers.format(year)}`;
-  summary.textContent = `Cantenary: a cathedral built one stone a day. ${numbers.format(count)} of ${numbers.format(targetTotal)} stones laid.`;
-  scene?.setStones(count, targetTotal, currentYear());
-  saveVisit(count);
-  tick();
-  if (!fallbackMount.hidden) showFallback();
+/** `?hour=` and `?month=` (1-12) preview other times of day and year. */
+function updateHome(): void {
+  const now = new Date();
+  const hour = params.has("hour") ? Number(params.get("hour")) : now.getHours() + now.getMinutes() / 60;
+  const month = params.has("month") ? Number(params.get("month")) - 1 : now.getMonth();
+  const season = seasonOf(month);
+  words.classList.toggle("snowing", season === "winter" && film !== null);
+  film?.setHome(hour, season);
 }
 
 function showFallback(): void {
@@ -107,42 +126,11 @@ function showFallback(): void {
   fallbackMount.innerHTML = generateMilestoneSvg(world);
 }
 
-function setView(chosen: View): void {
-  view = chosen;
-  for (const button of viewButtons) button.setAttribute("aria-pressed", String(button.dataset.view === chosen));
-  stepButton.hidden = chosen !== "walk";
-  scene?.setView(chosen);
-  tick();
-}
-
-function toggleAudio(): void {
-  const muted = audio.toggle();
-  audioButton.setAttribute("aria-pressed", String(!muted));
-  if (!muted) window.setTimeout(() => audio.triggerBell(), 600);
-}
-
-let greeted = false;
-/** On arrival: what was laid since last time, and the newest stone raised once more. */
-function greet(count: number): void {
-  if (greeted) return;
-  greeted = true;
-  const message = awayMessage(readVisit(), count, Date.now());
-  if (message) {
-    away.textContent = message;
-    window.setTimeout(() => away.classList.add("shown"), 1500);
-    window.setTimeout(() => away.classList.remove("shown"), 11_000);
-  }
-  window.setTimeout(() => scene?.hoist(), 4000);
-}
-
 const client = startWorldClient({
   onStatus: (state) => {
     status.hidden = state === "live";
   },
-  onWorld: (updated) => {
-    greet(updated.count);
-    show(updated);
-  },
+  onWorld: show,
   onStoneCommit: (payload, stone) => {
     if (!world) return;
     show({
@@ -151,13 +139,16 @@ const client = startWorldClient({
       latest: payload.latest,
       committedStones: stone ? [...world.committedStones, stone] : world.committedStones,
     });
-    scene?.hoist();
+    film?.hoist();
   },
 });
 
+// --- the picture -----------------------------------------------------------
+
 try {
-  scene = new WinterScene({
+  film = new Film({
     container: canvasMount,
+    onProgress: caption,
     onSound: (sound) => {
       if (sound === "chisel") audio.triggerChisel();
       else if (sound === "hoist") audio.triggerHoistDescent();
@@ -172,29 +163,27 @@ try {
       canvasMount.hidden = false;
     },
   });
-  updateSky();
+  updateHome();
 } catch (error) {
   console.warn("WebGL2 unavailable, showing the still drawing", error);
   showFallback();
 }
+words.hidden = false;
+caption(0);
+onScroll();
 
-for (const button of viewButtons) {
-  button.addEventListener("click", () => setView(button.dataset.view as View));
+function toggleAudio(): void {
+  const muted = audio.toggle();
+  audioButton.setAttribute("aria-pressed", String(!muted));
+  if (!muted) window.setTimeout(() => audio.triggerBell(), 600);
 }
+
 audioButton.addEventListener("click", toggleAudio);
-stepButton.addEventListener("pointerdown", (e) => {
-  stepButton.setPointerCapture(e.pointerId);
-  scene?.setStepping(true);
-});
-for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
-  stepButton.addEventListener(type, () => scene?.setStepping(false));
-}
+window.addEventListener("scroll", onScroll, { passive: true });
+window.addEventListener("resize", onScroll);
 window.addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-  if (e.key.toLowerCase() === "m") toggleAudio();
-  const chosen = viewButtons[Number(e.key) - 1]?.dataset.view;
-  if (chosen) setView(chosen as View);
+  if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "m") toggleAudio();
 });
 document.addEventListener("visibilitychange", () => audio.setDocumentHidden(document.hidden));
 window.setInterval(tick, 1000);
-window.setInterval(updateSky, 60_000);
+window.setInterval(updateHome, 60_000);

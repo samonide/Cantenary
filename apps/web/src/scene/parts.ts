@@ -1,13 +1,14 @@
 /** Small building blocks for the hand-made props: each mesh carries a surface "kind". */
 import * as THREE from "three";
-import { GBUFFER_FRAG, GBUFFER_VERT } from "./shaders.js";
+import { GBUFFER_FRAG, GBUFFER_VERT, WALL_FRAG, WALL_VERT } from "./shaders.js";
 
 /** Surface kinds written to the G-buffer alpha and read back by the light pass. */
 export const KIND = {
   GLOW: 0.04,
   CLOTH: 0.12,
   WOOD: 0.24,
-  LINEN: 0.34,
+  TREE: 0.3,
+  LINEN: 0.36,
   GROUND: 0.5,
   STONE: 0.93,
   CATHEDRAL: 1,
@@ -21,7 +22,7 @@ export function material(kind: number): THREE.ShaderMaterial {
   if (!found) {
     found = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
-      uniforms: { uFront: buildFront, uKind: { value: kind } },
+      uniforms: { uKind: { value: kind } },
       vertexShader: GBUFFER_VERT,
       fragmentShader: GBUFFER_FRAG,
     });
@@ -29,6 +30,21 @@ export function material(kind: number): THREE.ShaderMaterial {
   }
   return found;
 }
+
+/**
+ * The cathedral's walls take two passes: near faces, which are cheap and hide most of the rest,
+ * then far faces, through which the open tops are found.
+ */
+export const wallMaterials = [THREE.FrontSide, THREE.BackSide].map(
+  (side) =>
+    new THREE.ShaderMaterial({
+      side,
+      defines: side === THREE.FrontSide ? { NEAR_FACES: 1 } : {},
+      uniforms: { uFront: buildFront, uKind: { value: KIND.CATHEDRAL } },
+      vertexShader: WALL_VERT,
+      fragmentShader: WALL_FRAG,
+    }),
+);
 
 export type Point = [number, number, number];
 

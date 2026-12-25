@@ -66,13 +66,13 @@ export function daylightAt(hour: number): Daylight {
   const night = clamp01((0.12 - elevation) / 0.45);
   const low = 1 - clamp01(elevation);
   const x = mix(0.66, 0.5, night);
-  const y = night > 0.5 ? 0.62 : mix(0.2, 0.62, clamp01(elevation * 1.4));
+  const y = night > 0.5 ? 0.62 : mix(0.15, 0.42, clamp01(elevation * 1.2));
   const z = hour >= 6 && hour < 13 ? -0.5 : -0.62;
   const len = Math.hypot(x, y, z);
   return {
     sunDir: [x / len, y / len, z / len],
-    sun: mix(mix(1.75, 1.35, low), 0.34, night),
-    ambient: mix(1.25, 0.62, night),
+    sun: mix(mix(2.6, 2.4, low), 0.4, night),
+    ambient: mix(1.4, 0.66, night),
     sky: mix(mix(1, 0.82, low), 0.24, night),
     lantern: mix(1, 1.9, night),
     night,
@@ -92,4 +92,18 @@ export function awayMessage(last: Visit | null, count: number, nowMs: number): s
   if (stones <= 0) return "Since you were last here, nothing. It waited.";
   const noun = stones === 1 ? "stone" : "stones";
   return `Since you were last here, ${stones.toLocaleString("en-US")} ${noun}.`;
+}
+
+/** Between two lights, `t` from 0 to 1. */
+export function blendDaylight(a: Daylight, b: Daylight, t: number): Daylight {
+  const dir = a.sunDir.map((v, i) => mix(v, b.sunDir[i]!, t));
+  const len = Math.hypot(...dir);
+  return {
+    sunDir: [dir[0]! / len, dir[1]! / len, dir[2]! / len],
+    sun: mix(a.sun, b.sun, t),
+    ambient: mix(a.ambient, b.ambient, t),
+    sky: mix(a.sky, b.sky, t),
+    lantern: mix(a.lantern, b.lantern, t),
+    night: mix(a.night, b.night, t),
+  };
 }

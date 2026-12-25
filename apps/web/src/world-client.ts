@@ -166,8 +166,9 @@ export function startWorldClient(options: WorldClientOptions): WorldClientHandle
         lastEventId = lastCount;
       }
       schedulePoll(60_000, pollStaticWorld);
-    } catch {
+    } catch (error) {
       if (stopped) return;
+      console.warn("Could not read the ledger", error);
       if (lastCount === -1 && primaryWorldUrl !== bundledFallbackUrl) {
         try {
           const fallback = await fetchJson<WorldState>(bundledFallbackUrl);

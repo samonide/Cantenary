@@ -82,8 +82,12 @@ try {
     await sleep(3000);
     const triangles = Number(await evaluate("document.getElementById('canvas-mount').dataset.triangles"));
     if (!(triangles > 0 && triangles <= TRIANGLE_BUDGET)) throw new Error(`${name}: ${triangles} triangles`);
-    const shot = await send("Page.captureScreenshot");
-    writeFileSync(join(outDir, `${name}.png`), Buffer.from(shot.data, "base64"));
+    for (const [part, progress] of [["", 0], ["-nave", 0.45], ["-mason", 0.59]]) {
+      await evaluate(`scrollTo({ top: ${progress} * (document.documentElement.scrollHeight - innerHeight), behavior: "instant" })`);
+      await sleep(progress ? 6000 : 0);
+      const shot = await send("Page.captureScreenshot");
+      writeFileSync(join(outDir, `${name}${part}.png`), Buffer.from(shot.data, "base64"));
+    }
     console.log(`${name}: ${triangles} triangles`);
   }
   if (errors.length) throw new Error(`Page errors:\n${errors.join("\n")}`);
