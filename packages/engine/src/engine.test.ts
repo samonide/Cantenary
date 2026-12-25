@@ -54,14 +54,14 @@ describe("PRNG determinism", () => {
 });
 
 describe("Honest horizon math (§4.1)", () => {
-  it("derives Est. 2120 from 48,240 / 5,000,000 stones at 1 stone / 600s", () => {
+  it("puts completion past the year 18,000 at one stone a day", () => {
     const horizon = calculateHorizonYear(
       DEFAULT_INITIAL_COUNT,
       DEFAULT_TARGET_TOTAL,
       DEFAULT_PACING_SECONDS,
       "2026-12-18T00:00:00Z",
     );
-    expect(horizon).toBe(2120);
+    expect(horizon).toBe(18332);
   });
 
   it("derives an honest shorter horizon when demo pacing (12s) is configured", () => {
@@ -220,8 +220,8 @@ describe("Compact world persistence, API payload, and SVG fallback", () => {
     const payload = toApiStatePayload(world, "2026-12-18T00:10:00Z");
     expect(payload).toMatchObject({
       count: 48_240,
-      targetTotal: 5_000_000,
-      pacingSeconds: 600,
+      targetTotal: 6_000_000,
+      pacingSeconds: 86_400,
       startedAt: "2026-12-17T00:00:00Z",
       serverNow: "2026-12-18T00:10:00Z",
       latest: {
@@ -235,7 +235,7 @@ describe("Compact world persistence, API payload, and SVG fallback", () => {
 
     const svg = generateMilestoneSvg(world);
     expect(svg).toContain("<svg");
-    expect(svg).toContain("Bay 05");
+    expect(svg).toContain("stones");
   });
 
   it("backfills getRecentStones cleanly without duplicating committed stones", () => {

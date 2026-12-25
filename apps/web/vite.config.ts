@@ -34,5 +34,7 @@ export default defineConfig(({ command }) => ({
   build: {
     target: "es2022",
     sourcemap: false,
+    // Three.js changes rarely: its own chunk stays cached across deploys.
+    rollupOptions: { output: { manualChunks: { three: ["three"] } } },
   },
 }));

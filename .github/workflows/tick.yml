@@ -2,7 +2,7 @@ name: Cathedral Tick
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       count:

@@ -203,6 +203,35 @@ export class NaveAudioEngine {
     scrape.stop(now + 0.07);
   }
 
+  /** A mallet on a chisel: three short, slightly detuned partials. */
+  public triggerChisel(): void {
+    const detune = 0.97 + Math.random() * 0.06;
+    this.ring([[1870, 0.03], [2710, 0.018], [4100, 0.009]], 0.22, "triangle", detune);
+  }
+
+  /** A far bell. */
+  public triggerBell(): void {
+    this.ring([[196, 0.06], [233.5, 0.034], [294, 0.024], [392, 0.02], [523, 0.01]], 8, "sine", 1);
+  }
+
+  private ring(partials: [number, number][], seconds: number, type: OscillatorType, detune: number): void {
+    if (this.muted || this.documentHidden || !this.ctx || !this.dryBus || this.ctx.state === "closed") return;
+    const now = this.ctx.currentTime;
+    for (const [frequency, level] of partials) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(frequency * detune, now);
+      gain.gain.setValueAtTime(level, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
+      osc.connect(gain);
+      gain.connect(this.dryBus);
+      if (this.reverbSend) gain.connect(this.reverbSend);
+      osc.start(now);
+      osc.stop(now + seconds);
+    }
+  }
+
   public dispose(): void {
     if (this.suspendTimer !== null) {
       clearTimeout(this.suspendTimer);
@@ -306,6 +335,28 @@ export class NaveAudioEngine {
     roomFilter.connect(roomGain);
     roomGain.connect(masterGain);
     roomSrc.start(ctx.currentTime);
+
+    // wind: the same noise, higher and slowly wandering
+    const windSrc = ctx.createBufferSource();
+    windSrc.buffer = this.noiseBuffer4s;
+    windSrc.loop = true;
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = "bandpass";
+    windFilter.frequency.setValueAtTime(320, ctx.currentTime);
+    windFilter.Q.setValueAtTime(0.8, ctx.currentTime);
+    const windGain = ctx.createGain();
+    windGain.gain.setValueAtTime(0.11, ctx.currentTime);
+    const windLfo = ctx.createOscillator();
+    windLfo.frequency.setValueAtTime(0.07, ctx.currentTime);
+    const windDepth = ctx.createGain();
+    windDepth.gain.setValueAtTime(130, ctx.currentTime);
+    windLfo.connect(windDepth);
+    windDepth.connect(windFilter.frequency);
+    windSrc.connect(windFilter);
+    windFilter.connect(windGain);
+    windGain.connect(masterGain);
+    windSrc.start(ctx.currentTime);
+    windLfo.start(ctx.currentTime);
 
     const droneA1 = ctx.createOscillator();
     droneA1.type = "sine";

@@ -165,7 +165,7 @@ export function startWorldClient(options: WorldClientOptions): WorldClientHandle
         );
         lastEventId = lastCount;
       }
-      schedulePoll(15_000, pollStaticWorld);
+      schedulePoll(60_000, pollStaticWorld);
     } catch {
       if (stopped) return;
       if (lastCount === -1 && primaryWorldUrl !== bundledFallbackUrl) {

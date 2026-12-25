@@ -149,8 +149,8 @@ describe("NaveAudioEngine (§3.3)", () => {
 
     engine.triggerHoistDescent();
     engine.triggerStoneContact();
-    // 1 continuous room source + 4 hoist clicks + 1 contact scrape
-    expect(createdNodes.bufferSources).toBe(6);
+    // 2 continuous sources (room, wind) + 4 hoist clicks + 1 contact scrape
+    expect(createdNodes.bufferSources).toBe(7);
     expect(createdNodes.convolvers).toBe(1);
     engine.dispose();
   });

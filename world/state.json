@@ -4,8 +4,8 @@
     "version": 2,
     "startedAt": "2026-12-17T00:00:00Z",
     "updatedAt": "2026-12-25T07:33:06.427Z",
-    "pacingSeconds": 600,
-    "targetTotal": 5000000
+    "pacingSeconds": 86400,
+    "targetTotal": 6000000
   },
   "seed": {
     "algorithm": "mulberry32",
